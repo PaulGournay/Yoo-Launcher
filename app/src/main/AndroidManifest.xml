@@ -20,7 +20,7 @@
 
     <application
         android:allowBackup="false"
-        android:label="Yooo"
+        android:label="Yoo Launcher"
         android:theme="@style/Theme.Launcher">
         <activity
             android:name=".MainActivity"
@@ -40,7 +40,7 @@
         <service
             android:name=".MediaListener"
             android:exported="true"
-            android:label="Yooo (lecteur de musique)"
+            android:label="Yoo Launcher (lecteur de musique)"
             android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
             <intent-filter>
                 <action android:name="android.service.notification.NotificationListenerService" />
