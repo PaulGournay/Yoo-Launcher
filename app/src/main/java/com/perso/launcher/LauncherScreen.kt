@@ -44,7 +44,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -137,7 +136,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.zIndex
 import androidx.core.view.WindowCompat
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -295,8 +293,7 @@ fun LauncherScreen(vm: LauncherViewModel) {
                         onTitleClick = null,
                         selectedTitle = "Sur l'accueil quand un casque ou des enceintes sont connectés",
                         selected = vm.musicApps.map { vm.appPick(it) },
-                        currentOrder = { vm.musicKeys },
-                        onMove = vm::moveMusic,
+                        onReorder = vm::reorderMusic,
                         onToggle = vm::toggleMusic,
                         others = vm.drawerApps.filter { it.key !in vm.musicKeys }.map { vm.appPick(it) },
                         onDone = { vm.editingMusic = false },
@@ -424,9 +421,10 @@ fun ItemRow(
     showIcon: Boolean,
     big: Boolean,
     onClick: () -> Unit,
-    onLongClick: () -> Unit,
+    onLongClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
     highlighted: Boolean = false,
+    lift: Float = 0f,
     icon: @Composable (Dp) -> Unit,
 ) {
     val ink = LocalInk.current
@@ -434,6 +432,7 @@ fun ItemRow(
         modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp)
+            .lifted(lift, ink, paperColor())
             .clip(RoundedCornerShape(12.dp))
             .background(if (highlighted) ink.copy(alpha = 0.1f) else Color.Transparent)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
@@ -461,13 +460,14 @@ fun AppRow(
     iconStyle: IconStyle,
     big: Boolean,
     onClick: () -> Unit,
-    onLongClick: () -> Unit,
+    onLongClick: (() -> Unit)?,
     modifier: Modifier = Modifier,
     highlighted: Boolean = false,
-) = ItemRow(app.label, iconStyle != IconStyle.NONE, big, onClick, onLongClick, modifier, highlighted) { AppIcon(app, iconStyle, it) }
+    lift: Float = 0f,
+) = ItemRow(app.label, iconStyle != IconStyle.NONE, big, onClick, onLongClick, modifier, highlighted, lift) { AppIcon(app, iconStyle, it) }
 
 @Composable
-fun FolderRow(vm: LauncherViewModel, folder: Folder, big: Boolean, onLongClick: () -> Unit) {
+fun FolderRow(vm: LauncherViewModel, folder: Folder, big: Boolean, onLongClick: (() -> Unit)?, lift: Float = 0f) {
     var bounds by remember { mutableStateOf(Rect.Zero) }
     ItemRow(
         folder.name,
@@ -476,6 +476,7 @@ fun FolderRow(vm: LauncherViewModel, folder: Folder, big: Boolean, onLongClick: 
         onClick = { vm.openFolder = OpenFolder(folder.id, bounds) },
         onLongClick = onLongClick,
         modifier = Modifier.onGloballyPositioned { bounds = it.boundsInRoot() },
+        lift = lift,
     ) { FolderIcon(vm, folder, it) }
 }
 
@@ -773,8 +774,7 @@ private fun PickerScreen(
     onTitleClick: (() -> Unit)?,
     selectedTitle: String,
     selected: List<PickItem>,
-    currentOrder: () -> List<String>,
-    onMove: (String, Int) -> Unit,
+    onReorder: (List<String>) -> Unit,
     onToggle: (String) -> Unit,
     others: List<PickItem>,
     onDone: () -> Unit,
@@ -783,9 +783,8 @@ private fun PickerScreen(
 ) {
     val ink = LocalInk.current
     val rowHeight = 56.dp
-    val rowPx = with(LocalDensity.current) { rowHeight.toPx() }
-    var dragKey by remember { mutableStateOf<String?>(null) }
-    var dragOffset by remember { mutableFloatStateOf(0f) }
+    val listState = rememberLazyListState()
+    val reorder = rememberReorderState(listState, selected.map { it.key }, autoScroll = true, lazyKey = { "sel:$it" }, onReorder = onReorder)
 
     BackHandler(onBack = onDone)
 
@@ -808,17 +807,15 @@ private fun PickerScreen(
             )
             TextButton(onClick = onDone) { Text("Fait", fontSize = 17.sp) }
         }
-        LazyColumn(Modifier.weight(1f)) {
+        LazyColumn(Modifier.weight(1f), state = listState) {
             if (selected.isNotEmpty() || alwaysShowSelectedTitle) item { SectionTitle(selectedTitle) }
-            items(selected, key = { "sel:" + it.key }) { item ->
-                val dragging = item.key == dragKey
+            items(reorder.arrange(selected) { it.key }, key = { "sel:" + it.key }) { item ->
+                val lift = reorder.liftOf(item.key)
                 Row(
-                    Modifier
-                        .zIndex(if (dragging) 1f else 0f)
-                        .offset { IntOffset(0, if (dragging) dragOffset.roundToInt() else 0) }
+                    reorderableItem(reorder, item.key, handleWidth = 56.dp)
                         .fillMaxWidth()
                         .height(rowHeight)
-                        .background(if (dragging) ink.copy(alpha = 0.08f) else Color.Transparent)
+                        .lifted(lift, ink, paperColor())
                         .padding(start = 12.dp, end = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -828,32 +825,9 @@ private fun PickerScreen(
                         item.label, color = ink, fontSize = 17.sp, fontWeight = FontWeight.Light, maxLines = 1,
                         overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(start = 16.dp),
                     )
-                    Text(
-                        "≡",
-                        color = ink.copy(alpha = 0.6f),
-                        fontSize = 26.sp,
-                        modifier = Modifier
-                            .padding(horizontal = 12.dp)
-                            .pointerInput(item.key) {
-                                detectDragGestures(
-                                    onDragStart = { dragKey = item.key; dragOffset = 0f },
-                                    onDragEnd = { dragKey = null; dragOffset = 0f },
-                                    onDragCancel = { dragKey = null; dragOffset = 0f },
-                                ) { change, amount ->
-                                    change.consume()
-                                    dragOffset += amount.y
-                                    val order = currentOrder()
-                                    val index = order.indexOf(item.key)
-                                    if (dragOffset > rowPx / 2 && index < order.lastIndex) {
-                                        onMove(item.key, +1)
-                                        dragOffset -= rowPx
-                                    } else if (dragOffset < -rowPx / 2 && index > 0) {
-                                        onMove(item.key, -1)
-                                        dragOffset += rowPx
-                                    }
-                                }
-                            },
-                    )
+                    Box(Modifier.width(48.dp).fillMaxHeight(), contentAlignment = Alignment.Center) {
+                        Text("≡", color = ink.copy(alpha = 0.6f), fontSize = 26.sp)
+                    }
                 }
             }
             extra()
@@ -889,15 +863,14 @@ private fun FavoritesEditor(vm: LauncherViewModel) {
     PickerScreen(
         title = "Tes favoris",
         onTitleClick = null,
-        selectedTitle = "Sélectionnés · fais glisser ≡ pour changer l'ordre",
+        selectedTitle = "Sélectionnés · appui long ou ≡ pour déplacer",
         selected = vm.favoriteItems.map { item ->
             when (item) {
                 is AppItem -> vm.appPick(item.app)
                 is FolderItem -> vm.folderPick(item.folder)
             }
         },
-        currentOrder = { vm.favoriteKeys },
-        onMove = vm::moveFavorite,
+        onReorder = vm::reorderFavorites,
         onToggle = vm::toggleFavorite,
         others = vm.drawerApps.filter { it.key !in vm.favoriteKeys }.map { vm.appPick(it) },
         onDone = { vm.editingFavorites = false },
@@ -941,8 +914,7 @@ private fun FolderEditor(vm: LauncherViewModel, id: String, onRename: () -> Unit
         onTitleClick = onRename,
         selectedTitle = "Dans le dossier · touche le titre pour le renommer",
         selected = vm.folderApps(folder).map { vm.appPick(it) },
-        currentOrder = { vm.folder(id).apps },
-        onMove = { key, delta -> vm.moveInFolder(id, key, delta) },
+        onReorder = { vm.reorderInFolder(id, it) },
         onToggle = { vm.toggleInFolder(id, it) },
         others = vm.drawerApps.filter { it.key !in folder.apps }.map { vm.appPick(it) },
         onDone = { vm.editingFolder = null },

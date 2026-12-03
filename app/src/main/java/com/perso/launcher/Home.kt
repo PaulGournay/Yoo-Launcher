@@ -420,7 +420,7 @@ private fun HomeContent(vm: LauncherViewModel, onAppMenu: (AppEntry) -> Unit, on
                 AppRow(app, vm.iconStyle, big = true, onClick = { vm.launch(app) }, onLongClick = { onAppMenu(app) })
             }
         }
-        Spacer(Modifier.height(20.dp))
+        Spacer(Modifier.height(10.dp))
         if (vm.favoriteItems.isEmpty() && vm.shownMusicApps.isEmpty()) {
             Text(
                 "Glisse sur les lettres à droite pour tes applis.\nAppui long sur l'écran pour les réglages et les favoris.",
@@ -429,10 +429,30 @@ private fun HomeContent(vm: LauncherViewModel, onAppMenu: (AppEntry) -> Unit, on
                 modifier = Modifier.padding(horizontal = 28.dp),
             )
         }
-        vm.homeFavorites.forEach { item ->
-            when (item) {
-                is AppItem -> AppRow(item.app, vm.iconStyle, big = true, onClick = { vm.launch(item.app) }, onLongClick = { onAppMenu(item.app) })
-                is FolderItem -> FolderRow(vm, item.folder, big = true, onLongClick = { onFolderMenu(item.folder.id) })
+        val favorites = vm.homeFavorites
+        val listState = rememberLazyListState()
+        val reorder = rememberReorderState(
+            listState,
+            favorites.map { it.key },
+            autoScroll = false,
+            onHold = { key ->
+                when (val item = vm.homeFavorites.firstOrNull { it.key == key }) {
+                    is AppItem -> onAppMenu(item.app)
+                    is FolderItem -> onFolderMenu(item.folder.id)
+                    null -> {}
+                }
+            },
+            onReorder = vm::reorderFavorites,
+        )
+        LazyColumn(state = listState, userScrollEnabled = false, contentPadding = PaddingValues(vertical = 10.dp)) {
+            items(reorder.arrange(favorites) { it.key }, key = { it.key }) { item ->
+                val lift = reorder.liftOf(item.key)
+                Box(reorderableItem(reorder, item.key)) {
+                    when (item) {
+                        is AppItem -> AppRow(item.app, vm.iconStyle, big = true, onClick = { vm.launch(item.app) }, onLongClick = null, lift = lift)
+                        is FolderItem -> FolderRow(vm, item.folder, big = true, onLongClick = null, lift = lift)
+                    }
+                }
             }
         }
         vm.homeSuggestion?.let { app ->

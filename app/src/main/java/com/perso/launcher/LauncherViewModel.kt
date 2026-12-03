@@ -129,6 +129,13 @@ fun sectionOf(label: String): String {
     return if (c in 'A'..'Z') c.toString() else "#"
 }
 
+/** Remet [visibleOrder] dans les places qu'occupent ses clés dans [all] ; les autres clés ne bougent pas. */
+private fun reorderWithin(all: List<String>, visibleOrder: List<String>): List<String> {
+    val shown = visibleOrder.toSet()
+    val next = visibleOrder.iterator()
+    return all.map { if (it in shown) next.next() else it }
+}
+
 class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     private val launcherApps = app.getSystemService(LauncherApps::class.java)
     private val userManager = app.getSystemService(UserManager::class.java)
@@ -578,6 +585,8 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         f.copy(apps = list)
     }
 
+    fun reorderInFolder(id: String, visibleOrder: List<String>) = updateFolder(id) { it.copy(apps = reorderWithin(it.apps, visibleOrder)) }
+
     fun setFolderInList(id: String, v: Boolean) = updateFolder(id) { it.copy(inList = v) }
 
     fun setFolderIcon(id: String, icon: String?) = updateFolder(id) { it.copy(icon = icon) }
@@ -601,6 +610,11 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         list.add((i + delta).coerceIn(0, list.lastIndex), list.removeAt(i))
         musicKeys = list
         prefs.musicApps = list
+    }
+
+    fun reorderMusic(visibleOrder: List<String>) {
+        musicKeys = reorderWithin(musicKeys, visibleOrder)
+        prefs.musicApps = musicKeys
     }
 
     fun addToFolder(id: String, appKey: String) = updateFolder(id) { f -> if (appKey in f.apps) f else f.copy(apps = f.apps + appKey) }
@@ -659,6 +673,11 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         list.add(j, list.removeAt(i))
         favoriteKeys = list
         prefs.favorites = list
+    }
+
+    fun reorderFavorites(visibleOrder: List<String>) {
+        favoriteKeys = reorderWithin(favoriteKeys, visibleOrder)
+        prefs.favorites = favoriteKeys
     }
 
 
