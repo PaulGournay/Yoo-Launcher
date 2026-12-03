@@ -5,6 +5,7 @@ import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
 import androidx.core.content.edit
+import java.io.File
 
 class Prefs(context: Context) {
     private val sp = context.getSharedPreferences("launcher", Context.MODE_PRIVATE)
@@ -84,6 +85,38 @@ class Prefs(context: Context) {
         get() = sp.getStringSet("noSuggest", emptySet())!!.toSet()
         set(v) = sp.edit { putStringSet("noSuggest", v) }
 
+    var listFont: ListFont
+        get() = ListFont.valueOf(sp.getString("listFont", ListFont.MANROPE.name)!!)
+        set(v) = sp.edit { putString("listFont", v.name) }
+
+    var iconBadge: Boolean
+        get() = sp.getBoolean("iconBadge", false)
+        set(v) = sp.edit { putBoolean("iconBadge", v) }
+
+    var ink: Int?
+        get() = sp.getString("ink", "")!!.ifEmpty { null }?.toLong(16)?.toInt()
+        set(v) = sp.edit { putString("ink", v?.let { Integer.toHexString(it) }.orEmpty()) }
+
+    var wallpaper: Wallpaper?
+        get() = sp.getString("wallpaper", "")!!.ifEmpty { null }?.let(Wallpaper::valueOf)
+        set(v) = sp.edit { putString("wallpaper", v?.name.orEmpty()) }
+
+    var wallpaperFile: String?
+        get() = sp.getString("wallpaperFile", null)
+        set(v) = sp.edit { putString("wallpaperFile", v) }
+
+    var themeName: String?
+        get() = sp.getString("themeName", null)
+        set(v) = sp.edit { putString("themeName", v) }
+
+    var myThemes: List<Theme>
+        get() = JSONArray(sp.getString("myThemes", "[]")).let { a -> (0 until a.length()).map { Theme.fromJson(a.getJSONObject(it)) } }
+        set(v) = sp.edit { putString("myThemes", JSONArray(v.map { it.toJson() }).toString()) }
+
+    var themeHistory: List<ThemeSnapshot>
+        get() = JSONArray(sp.getString("themeHistory", "[]")).let { a -> (0 until a.length()).map { ThemeSnapshot.fromJson(a.getJSONObject(it)) } }
+        set(v) = sp.edit { putString("themeHistory", JSONArray(v.map { it.toJson() }).toString()) }
+
     fun export(): JSONObject = JSONObject().apply {
         sp.all.filterKeys { it != "calendarAsked" }.forEach { (key, value) ->
             put(
@@ -153,5 +186,78 @@ enum class ClockStyle(val label: String, val font: Int? = null, val size: Int = 
     MATRIX("Matrix", R.font.clock_dot_matrix, 72),
     FRESHMAN("Freshman", R.font.clock_freshman, 68),
 }
+
+enum class ListFont(val label: String, val font: Int) {
+    MANROPE("Manrope", R.font.manrope),
+    GROTESK("Grotesk", R.font.clock_alte_haas),
+    CAVIAR("Caviar", R.font.clock_caviar_dreams),
+    BUTLER("Butler", R.font.clock_butler_light),
+    CREATO("Creato", R.font.clock_creato_thin),
+    SONO("Sono", R.font.clock_sono_light),
+    COOLVETICA("Coolvetica", R.font.clock_coolvetica),
+    NK57("NK57", R.font.clock_nk57),
+}
+
+enum class Wallpaper(val label: String, val res: Int) {
+    PAPIER("Papier", R.drawable.wall_papier),
+    NUIT("Nuit", R.drawable.wall_nuit),
+    AUBE("Aube", R.drawable.wall_aube),
+    SABLE("Sable", R.drawable.wall_sable),
+    OCEAN("Océan", R.drawable.wall_ocean),
+    RETRO("Rétro", R.drawable.wall_retro),
+}
+
+data class Theme(
+    val name: String,
+    val wallpaper: Wallpaper?,
+    val clock: ClockStyle,
+    val font: ListFont,
+    val icons: IconStyle,
+    val badge: Boolean,
+    val ink: Int?,
+    val wallpaperFile: String? = null,
+) {
+    val wallFile: File? get() = wallpaperFile?.let(::File)?.takeIf(File::exists)
+
+    fun toJson(): JSONObject = JSONObject()
+        .put("name", name)
+        .put("wallpaper", wallpaper?.name.orEmpty())
+        .put("clock", clock.name)
+        .put("font", font.name)
+        .put("icons", icons.name)
+        .put("badge", badge)
+        .put("ink", ink?.let { Integer.toHexString(it) }.orEmpty())
+        .put("wallpaperFile", wallpaperFile.orEmpty())
+
+    companion object {
+        fun fromJson(o: JSONObject) = Theme(
+            name = o.getString("name"),
+            wallpaper = o.getString("wallpaper").ifEmpty { null }?.let(Wallpaper::valueOf),
+            clock = ClockStyle.valueOf(o.getString("clock")),
+            font = ListFont.valueOf(o.getString("font")),
+            icons = IconStyle.valueOf(o.getString("icons")),
+            badge = o.getBoolean("badge"),
+            ink = o.getString("ink").ifEmpty { null }?.toLong(16)?.toInt(),
+            wallpaperFile = o.optString("wallpaperFile").ifEmpty { null },
+        )
+    }
+}
+
+data class ThemeSnapshot(val theme: Theme, val until: Long) {
+    fun toJson(): JSONObject = JSONObject().put("theme", theme.toJson()).put("until", until)
+
+    companion object {
+        fun fromJson(o: JSONObject) = ThemeSnapshot(Theme.fromJson(o.getJSONObject("theme")), o.getLong("until"))
+    }
+}
+
+val ReadyThemes = listOf(
+    Theme("Papier", Wallpaper.PAPIER, ClockStyle.THIN, ListFont.MANROPE, IconStyle.MONO, false, 0xFF111111.toInt()),
+    Theme("Nuit", Wallpaper.NUIT, ClockStyle.GROTESK, ListFont.GROTESK, IconStyle.MONO, false, 0xFFFFFFFF.toInt()),
+    Theme("Aube", Wallpaper.AUBE, ClockStyle.BUTLER, ListFont.BUTLER, IconStyle.MONO, false, 0xFF4A2E26.toInt()),
+    Theme("Sable", Wallpaper.SABLE, ClockStyle.BODONI, ListFont.CAVIAR, IconStyle.MONO, false, 0xFF2F2B28.toInt()),
+    Theme("Océan", Wallpaper.OCEAN, ClockStyle.BEBAS, ListFont.MANROPE, IconStyle.MONO, true, 0xFFFFFFFF.toInt()),
+    Theme("Rétro", Wallpaper.RETRO, ClockStyle.MATRIX, ListFont.NK57, IconStyle.MONO, false, 0xFF39FF6A.toInt()),
+)
 
 enum class MediaPlacement(val label: String) { BELOW("En dessous"), BESIDE("À droite") }

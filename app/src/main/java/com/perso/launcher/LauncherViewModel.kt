@@ -1,6 +1,7 @@
 package com.perso.launcher
 
 import android.Manifest
+import android.app.ActivityOptions
 import android.app.Application
 import android.app.WallpaperColors
 import android.app.WallpaperManager
@@ -45,7 +46,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.graphics.drawable.toBitmap
@@ -60,6 +63,8 @@ import java.text.Collator
 import java.text.Normalizer
 import java.util.Calendar
 import java.util.UUID
+import java.io.File
+import java.io.FileInputStream
 
 const val FOLDER_PREFIX = "folder:"
 
@@ -99,6 +104,7 @@ private const val CONTEXT_MIN_OPENS = 6
 private const val CONTEXT_MIN_SHARE = 0.3f
 private const val USAGE_WINDOW_MS = 14L * 24 * 60 * 60 * 1000
 private const val USAGE_REFRESH_MS = 10L * 60 * 1000
+private const val THEME_HISTORY_SIZE = 20
 
 class Backup(val name: String, val uri: Uri)
 
@@ -160,6 +166,17 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     private var hour by mutableStateOf(Calendar.getInstance().get(Calendar.HOUR_OF_DAY))
     private var usageLoadedAt = 0L
     var darkText by mutableStateOf(prefersDarkText(wallpaperManager.getWallpaperColors(WallpaperManager.FLAG_SYSTEM))); private set
+    var listFont by mutableStateOf(prefs.listFont); private set
+    var iconBadge by mutableStateOf(prefs.iconBadge); private set
+    var inkOverride by mutableStateOf(prefs.ink); private set
+    var themeName by mutableStateOf(prefs.themeName); private set
+    var myThemes by mutableStateOf(prefs.myThemes); private set
+    var appliedWallpaper by mutableStateOf(prefs.wallpaper); private set
+    var appliedWallpaperFile by mutableStateOf(prefs.wallpaperFile); private set
+    var themeHistory by mutableStateOf(prefs.themeHistory); private set
+
+    val inkColor: Color get() = inkOverride?.let { Color(it) } ?: if (darkText) Color.Black else Color.White
+    val inkIsDark: Boolean get() = inkColor.luminance() < 0.5f
 
     var drawerOpen by mutableStateOf(false); private set
     var drawerFocusSearch by mutableStateOf(false); private set
@@ -261,6 +278,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private var controller: MediaController? = null
+    private var watched: List<MediaController> = emptyList()
     private val controllerCallback = object : MediaController.Callback() {
         override fun onMetadataChanged(metadata: MediaMetadata?) = updateMedia()
         override fun onPlaybackStateChanged(state: PlaybackState?) = pickController(sessionManager.getActiveSessions(listenerComponent))
@@ -286,7 +304,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         wallpaperManager.removeOnColorsChangedListener(wallpaperListener)
         audioManager.unregisterAudioDeviceCallback(audioCallback)
         if (mediaAccess) sessionManager.removeOnActiveSessionsChangedListener(sessionsListener)
-        controller?.unregisterCallback(controllerCallback)
+        watched.forEach { it.unregisterCallback(controllerCallback) }
     }
 
     fun onResume() {
@@ -444,6 +462,14 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         suggestUsed = prefs.suggestUsed
         sortByUsage = prefs.sortByUsage
         noSuggest = prefs.noSuggest
+        listFont = prefs.listFont
+        iconBadge = prefs.iconBadge
+        inkOverride = prefs.ink
+        themeName = prefs.themeName
+        myThemes = prefs.myThemes
+        appliedWallpaper = prefs.wallpaper
+        appliedWallpaperFile = prefs.wallpaperFile
+        themeHistory = prefs.themeHistory
         reload()
     }
 
@@ -657,6 +683,78 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun updateClockStyle(v: ClockStyle) { clockStyle = v; prefs.clockStyle = v }
+    fun currentTheme() = Theme(themeName ?: "Mon thème", appliedWallpaper, clockStyle, listFont, iconStyle, iconBadge, inkOverride, appliedWallpaperFile)
+
+    fun applyTheme(t: Theme, name: String = t.name) {
+        val now = currentTheme()
+        if (now != t.copy(name = name) && now != themeHistory.firstOrNull()?.theme) {
+            setHistory(listOf(ThemeSnapshot(now, System.currentTimeMillis())) + themeHistory)
+        }
+        updateClockStyle(t.clock)
+        updateIconStyle(t.icons)
+        listFont = t.font; prefs.listFont = t.font
+        iconBadge = t.badge; prefs.iconBadge = t.badge
+        inkOverride = t.ink; prefs.ink = t.ink
+        themeName = name; prefs.themeName = name
+        val wall = t.wallpaper
+        val file = if (wall == null) t.wallFile ?: return else null
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                (if (file != null) FileInputStream(file) else getApplication<Application>().resources.openRawResource(wall!!.res)).use {
+                    wallpaperManager.setStream(it, null, true, WallpaperManager.FLAG_SYSTEM)
+                }
+            }
+            val previousFile = appliedWallpaperFile
+            appliedWallpaper = wall
+            prefs.wallpaper = wall
+            appliedWallpaperFile = file?.path
+            prefs.wallpaperFile = file?.path
+            dropUnusedFiles(listOf(previousFile))
+        }
+    }
+
+    fun saveMyTheme(name: String) {
+        val replaced = myThemes.filter { it.name == name }
+        myThemes = myThemes.filter { it.name != name } + currentTheme().copy(name = name)
+        prefs.myThemes = myThemes
+        dropUnusedFiles(replaced.map { it.wallpaperFile })
+    }
+
+    fun deleteMyTheme(name: String) {
+        val removed = myThemes.filter { it.name == name }
+        myThemes = myThemes.filter { it.name != name }
+        prefs.myThemes = myThemes
+        dropUnusedFiles(removed.map { it.wallpaperFile })
+    }
+
+    fun deleteHistory(until: Long) = setHistory(themeHistory.filter { it.until != until })
+
+    fun attachHistoryImage(until: Long, uri: Uri) {
+        val app = getApplication<Application>()
+        viewModelScope.launch {
+            val path = withContext(Dispatchers.IO) {
+                val file = File(File(app.filesDir, "wallpapers").apply { mkdirs() }, "${UUID.randomUUID()}.jpg")
+                app.contentResolver.openInputStream(uri)!!.use { input -> file.outputStream().use { input.copyTo(it) } }
+                file.path
+            }
+            setHistory(themeHistory.map { if (it.until == until) it.copy(theme = it.theme.copy(wallpaperFile = path)) else it })
+            dropUnusedFiles(listOf(path))
+        }
+    }
+
+    private fun setHistory(list: List<ThemeSnapshot>) {
+        val previous = themeHistory
+        themeHistory = list.take(THEME_HISTORY_SIZE)
+        prefs.themeHistory = themeHistory
+        dropUnusedFiles(previous.map { it.theme.wallpaperFile })
+    }
+
+    private fun dropUnusedFiles(paths: List<String?>) {
+        val used = (themeHistory.map { it.theme } + myThemes).mapNotNull { it.wallpaperFile }.toSet() + listOfNotNull(appliedWallpaperFile)
+        val unused = paths.filterNotNull().filter { it !in used }.distinct()
+        if (unused.isNotEmpty()) viewModelScope.launch(Dispatchers.IO) { unused.forEach { File(it).delete() } }
+    }
+
     fun updateShowEvent(v: Boolean) { showEvent = v; prefs.showEvent = v; refreshEvent() }
     fun updateShowMedia(v: Boolean) { showMedia = v; prefs.showMedia = v }
     fun updateShowBattery(v: Boolean) { showBattery = v; prefs.showBattery = v }
@@ -784,15 +882,15 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     private fun pickController(sessions: List<MediaController>) {
         val chosen = sessions.firstOrNull { it.playbackState?.state == PlaybackState.STATE_PLAYING }
             ?: sessions.firstOrNull { it.metadata != null }
-        if (chosen?.sessionToken != controller?.sessionToken) {
-            controller?.unregisterCallback(controllerCallback)
-            controller = chosen
-            chosen?.registerCallback(controllerCallback, mainHandler)
-        }
-        updateMedia()
+        val switched = chosen?.sessionToken != controller?.sessionToken
+        watched.forEach { it.unregisterCallback(controllerCallback) }
+        watched = sessions
+        sessions.forEach { it.registerCallback(controllerCallback, mainHandler) }
+        controller = chosen
+        updateMedia(switched)
     }
 
-    private fun updateMedia() {
+    private fun updateMedia(switched: Boolean = false) {
         val c = controller
         val md = c?.metadata
         val wasPlaying = media?.playing == true
@@ -806,7 +904,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
                 ?.let { it.scale(256, 256 * it.height / it.width.coerceAtLeast(1)).asImageBitmap() },
             playing = c.playbackState?.state == PlaybackState.STATE_PLAYING,
         )
-        if (media?.playing == true && !wasPlaying) mediaDismissed = false
+        if (media?.playing == true && (!wasPlaying || switched)) mediaDismissed = false
     }
 
     fun dismissMedia() { mediaDismissed = true }
@@ -824,7 +922,9 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         val c = controller!!
         val pending = c.sessionActivity
         if (pending != null) {
-            pending.send()
+            val options = ActivityOptions.makeBasic()
+                .setPendingIntentBackgroundActivityStartMode(ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED)
+            pending.send(getApplication(), 0, null, null, null, null, options.toBundle())
         } else {
             val launch = getApplication<Application>().packageManager.getLaunchIntentForPackage(c.packageName)!!
             getApplication<Application>().startActivity(launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))

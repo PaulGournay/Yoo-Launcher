@@ -1,0 +1,901 @@
+package com.perso.launcher
+
+import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.provider.Settings
+import android.util.LruCache
+import android.widget.Toast
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.LocalTextStyle
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ProvideTextStyle
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+
+private enum class Page(val title: String) {
+    MAIN("Réglages"),
+    HOME("Écran d'accueil"),
+    THEMES("Thèmes"),
+    READY("Thèmes prêts à l'emploi"),
+    MINE("Mes thèmes"),
+    HISTORY("Historique"),
+    PRODUCTIVITY("Productivité"),
+    ADVANCED("Paramètres avancés"),
+}
+
+private val InkSwatches = listOf(
+    0xFF111111, 0xFFFFFFFF, 0xFF4A2E26, 0xFF2F2B28, 0xFF39FF6A, 0xFFF3E9D8, 0xFFD9CCFF, 0xFFFFC9B5, 0xFF9AD7FF,
+).map { it.toInt() }
+
+private val HeaderHeight = 200.dp
+private val PinyonScript = FontFamily(Font(R.font.pinyon_script))
+private val PillThreshold = 120.dp
+
+@Composable
+fun SettingsScreen(vm: LauncherViewModel, onClose: () -> Unit, onBackup: () -> Unit, onEnableEvent: () -> Unit) {
+    var stack by remember { mutableStateOf(listOf(Page.MAIN)) }
+    var editing by remember { mutableStateOf<Theme?>(null) }
+    val open: (Page) -> Unit = { stack = stack + it }
+
+    BackHandler {
+        when {
+            editing != null -> editing = null
+            stack.size > 1 -> stack = stack.dropLast(1)
+            else -> onClose()
+        }
+    }
+
+    Surface(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { } }, color = MaterialTheme.colorScheme.surface) {
+        AnimatedContent(stack.last(), transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "settings") { page ->
+            SettingsPage(page.title, logo = page == Page.MAIN) {
+                when (page) {
+                    Page.MAIN -> MainPage(open, onBackup)
+                    Page.HOME -> HomePage(vm, onClose, onEnableEvent)
+                    Page.THEMES -> ThemesPage(vm, open, onEdit = { editing = it })
+                    Page.READY -> ReadyThemesPage(vm, onEdit = { editing = it })
+                    Page.MINE -> MyThemesPage(vm)
+                    Page.HISTORY -> HistoryPage(vm)
+                    Page.PRODUCTIVITY -> ProductivityPage(vm, onClose)
+                    Page.ADVANCED -> AdvancedPage(vm)
+                }
+            }
+        }
+
+        AnimatedVisibility(visible = editing != null, enter = fadeIn(), exit = fadeOut()) {
+            var last by remember { mutableStateOf(editing) }
+            if (editing != null) last = editing
+            last?.let { ThemeEditor(vm, it, onClose = { editing = null }) }
+        }
+    }
+}
+
+@Composable
+private fun SettingsPage(title: String, logo: Boolean, content: @Composable ColumnScope.() -> Unit) {
+    val scroll = rememberScrollState()
+    val threshold = with(LocalDensity.current) { PillThreshold.toPx() }
+    val pinned by remember { derivedStateOf { scroll.value > threshold } }
+    Box(Modifier.fillMaxSize().statusBarsPadding()) {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .clipToBounds()
+                .verticalScroll(scroll)
+                .navigationBarsPadding()
+                .padding(bottom = 24.dp),
+        ) {
+            Column(Modifier.fillMaxWidth().height(HeaderHeight), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+                if (logo) Text("Yoo Launcher", fontFamily = PinyonScript, fontSize = 46.sp, modifier = Modifier.padding(bottom = 4.dp))
+                Text(
+                    title,
+                    fontSize = 30.sp,
+                    lineHeight = 36.sp,
+                    fontWeight = FontWeight.Light,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(horizontal = 32.dp),
+                )
+            }
+            content()
+        }
+        AnimatedVisibility(
+            visible = pinned,
+            enter = fadeIn() + slideInVertically { -it },
+            exit = fadeOut() + slideOutVertically { -it },
+            modifier = Modifier.align(Alignment.TopCenter).padding(top = 8.dp),
+        ) {
+            Text(
+                title,
+                fontSize = 20.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .padding(horizontal = 24.dp)
+                    .shadow(6.dp, CircleShape)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                    .padding(horizontal = 24.dp, vertical = 10.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun SettingRow(
+    title: String,
+    subtitle: String? = null,
+    icon: (DrawScope.(Color) -> Unit)? = null,
+    leading: (@Composable () -> Unit)? = null,
+    trailing: (@Composable () -> Unit)? = null,
+    below: (@Composable () -> Unit)? = null,
+    onClick: (() -> Unit)? = null,
+) {
+    val onSurface = MaterialTheme.colorScheme.onSurface
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .padding(horizontal = 24.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        CompositionLocalProvider(LocalInk provides onSurface) {
+            Box(Modifier.widthIn(min = 22.dp), contentAlignment = Alignment.Center) {
+                when {
+                    leading != null -> leading()
+                    icon != null -> Glyph(Modifier.size(22.dp), icon)
+                }
+            }
+        }
+        Spacer(Modifier.width(20.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, fontSize = 17.sp)
+            subtitle?.let { Text(it, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            below?.let {
+                Spacer(Modifier.height(10.dp))
+                it()
+            }
+        }
+        trailing?.let {
+            Spacer(Modifier.width(12.dp))
+            it()
+        }
+    }
+}
+
+@Composable
+private fun SettingLabel(text: String) {
+    Text(
+        text,
+        fontSize = 14.sp,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 20.dp, bottom = 4.dp),
+    )
+}
+
+private fun toast(context: android.content.Context, text: String) = Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
+
+@Composable
+private fun MainPage(open: (Page) -> Unit, onBackup: () -> Unit) {
+    SettingRow("Écran d'accueil", "Horloge, agenda, lecteur, favoris", icon = { drawHouse(it) }) { open(Page.HOME) }
+    SettingRow("Thèmes", "Donne une touche perso à ton accueil", icon = { drawBrush(it) }) { open(Page.THEMES) }
+    SettingRow("Productivité", "Suggestions, tri, applis de musique", icon = { drawStar(it) }) { open(Page.PRODUCTIVITY) }
+    SettingRow("Sauvegarder & restaurer", "Fichier dans Téléchargements", icon = { drawSwap(it) }, onClick = onBackup)
+    SettingRow("Paramètres avancés", "Fond d'écran, accueil par défaut, packs d'icônes", icon = { drawDots(it) }) { open(Page.ADVANCED) }
+}
+
+@Composable
+private fun HomePage(vm: LauncherViewModel, onClose: () -> Unit, onEnableEvent: () -> Unit) {
+    val context = LocalContext.current
+    SettingRow("Style de l'horloge", icon = { drawClockFace(it) }, below = { ClockStylePicker(vm) })
+    val eventOn = vm.showEvent && vm.hasCalendarPermission()
+    SettingRow(
+        "Calendrier",
+        "Afficher le prochain événement",
+        icon = { drawCalendar(it) },
+        trailing = { Switch(checked = eventOn, onCheckedChange = { if (it) onEnableEvent() else vm.updateShowEvent(false) }) },
+    ) { if (!eventOn) onEnableEvent() else vm.updateShowEvent(false) }
+    SettingRow(
+        "Afficher le lecteur multimédia",
+        "Pendant la lecture de musique",
+        icon = { drawPlay(it) },
+        trailing = { Switch(checked = vm.showMedia, onCheckedChange = { vm.updateShowMedia(it) }) },
+    ) { vm.updateShowMedia(!vm.showMedia) }
+    if (vm.showMedia) {
+        SettingRow(
+            "Place du lecteur",
+            "Par rapport à l'horloge",
+            icon = { drawShapes(it) },
+            below = {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    MediaPlacement.entries.forEach { p ->
+                        FilterChip(selected = vm.mediaPlacement == p, onClick = { vm.updateMediaPlacement(p) }, label = { Text(p.label) })
+                    }
+                }
+            },
+        )
+        if (!vm.mediaAccess) {
+            SettingRow("Autoriser l'accès aux notifications", "Pour voir la musique en cours", icon = { drawInfo(it) }) {
+                context.startActivity(notificationAccessIntent(context))
+            }
+        }
+    }
+    SettingRow(
+        "Afficher le pourcentage de batterie",
+        icon = { drawBattery(it) },
+        trailing = { Switch(checked = vm.showBattery, onCheckedChange = { vm.updateShowBattery(it) }) },
+    ) { vm.updateShowBattery(!vm.showBattery) }
+    SettingRow("Déplacer le widget", icon = { drawUpDown(it) }) { onClose(); vm.startMovingWidget() }
+    SettingRow("Modifier les favoris", icon = { drawStar(it) }) { onClose(); vm.editingFavorites = true }
+}
+
+@Composable
+private fun ProductivityPage(vm: LauncherViewModel, onClose: () -> Unit) {
+    val context = LocalContext.current
+    SettingRow(
+        "Suggérer des applis souvent utilisées",
+        icon = { drawStar(it) },
+        trailing = { Switch(checked = vm.suggestUsed, onCheckedChange = { vm.updateSuggestUsed(it) }) },
+    ) { vm.updateSuggestUsed(!vm.suggestUsed) }
+    SettingRow(
+        "Trier chaque lettre par utilisation",
+        icon = { drawUpDown(it) },
+        trailing = { Switch(checked = vm.sortByUsage, onCheckedChange = { vm.updateSortByUsage(it) }) },
+    ) { vm.updateSortByUsage(!vm.sortByUsage) }
+    if ((vm.suggestUsed || vm.sortByUsage) && !vm.usageAccess) {
+        SettingRow("Autoriser l'accès aux données d'utilisation", icon = { drawInfo(it) }) {
+            context.startActivity(vm.usageAccessIntent())
+        }
+    }
+    SettingRow("Applis de musique", "Sur l'accueil quand un casque est branché", icon = { drawHeadphones(it) }) {
+        onClose(); vm.editingMusic = true
+    }
+}
+
+@Composable
+private fun AdvancedPage(vm: LauncherViewModel) {
+    val context = LocalContext.current
+    SettingRow("Changer le fond d'écran", icon = { drawPicture(it) }) {
+        context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+    SettingRow(
+        "Pack d'icônes",
+        "Pour le style au trait",
+        icon = { drawShapes(it) },
+        below = {
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected = vm.iconPack == null, onClick = { vm.updateIconPack(null) }, label = { Text("Icônes Android") })
+                vm.iconPacks.forEach { pack ->
+                    FilterChip(selected = vm.iconPack == pack.packageName, onClick = { vm.updateIconPack(pack.packageName) }, label = { Text(pack.label) })
+                }
+            }
+        },
+    )
+    SettingRow("Écran d'accueil par défaut", icon = { drawHouse(it) }) {
+        context.startActivity(Intent(Settings.ACTION_HOME_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+    if (vm.hiddenApps.isNotEmpty()) {
+        SettingLabel("Applis masquées")
+        vm.hiddenApps.forEach { app ->
+            SettingRow(
+                app.label,
+                leading = { AppIcon(app, vm.iconStyle, 22.dp) },
+                trailing = { TextButton(onClick = { vm.setHidden(app, false) }) { Text("Afficher") } },
+            )
+        }
+    }
+}
+
+@Composable
+private fun ThemesPage(vm: LauncherViewModel, open: (Page) -> Unit, onEdit: (Theme) -> Unit) {
+    SettingRow("Modifier le thème actuel", "Affine ta configuration", icon = { drawPencil(it) }) { onEdit(vm.currentTheme()) }
+    SettingRow("Thèmes prêts à l'emploi", "Choisis parmi les thèmes faits main en un seul appui", icon = { drawBrush(it) }) { open(Page.READY) }
+    SettingRow("Mes thèmes", "Tes créations enregistrées", icon = { drawFolder(it) }) { open(Page.MINE) }
+    SettingRow("Historique", "Retrouve les thèmes que tu as utilisés", icon = { drawReset(it) }) { open(Page.HISTORY) }
+}
+
+@Composable
+private fun ReadyThemesPage(vm: LauncherViewModel, onEdit: (Theme) -> Unit) {
+    val context = LocalContext.current
+    val pager = rememberPagerState { ReadyThemes.size }
+    HorizontalPager(pager, contentPadding = PaddingValues(horizontal = 48.dp), pageSpacing = 16.dp) { index ->
+        val theme = ReadyThemes[index]
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            ThemePreview(vm, theme, Modifier.height((LocalConfiguration.current.screenHeightDp - 520).coerceIn(280, 440).dp))
+            Text(theme.name, fontSize = 20.sp, modifier = Modifier.padding(top = 14.dp))
+            Text("Horloge ${theme.clock.label} · Police ${theme.font.label}", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+    Column(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        FilledTonalButton(
+            onClick = {
+                vm.applyTheme(ReadyThemes[pager.currentPage])
+                toast(context, "Thème appliqué")
+            },
+            contentPadding = PaddingValues(horizontal = 32.dp, vertical = 16.dp),
+        ) { Text("✓ Appliquer le thème", fontSize = 17.sp) }
+        TextButton(onClick = { onEdit(ReadyThemes[pager.currentPage]) }) { Text("Personnaliser", fontSize = 16.sp) }
+    }
+}
+
+@Composable
+private fun MyThemesPage(vm: LauncherViewModel) {
+    val context = LocalContext.current
+    var naming by remember { mutableStateOf(false) }
+    SettingRow("Enregistrer le thème actuel", icon = { drawFile(it) }) { naming = true }
+    if (vm.myThemes.isEmpty()) {
+        Text(
+            "Aucun thème enregistré pour l'instant. Modifie ton thème puis enregistre-le ici pour le retrouver plus tard.",
+            fontSize = 15.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 40.dp, vertical = 32.dp),
+        )
+    }
+    vm.myThemes.forEach { theme ->
+        SettingRow(
+            theme.name,
+            "Horloge ${theme.clock.label} · Police ${theme.font.label}",
+            leading = { ThemePreview(vm, theme, Modifier.size(48.dp, 100.dp)) },
+            trailing = { DeleteButton { vm.deleteMyTheme(theme.name) } },
+        ) {
+            vm.applyTheme(theme)
+            toast(context, "Thème appliqué")
+        }
+    }
+    if (naming) {
+        TextDialog(
+            title = "Nom du thème",
+            initial = vm.themeName ?: "Mon thème",
+            onConfirm = { name -> name.trim().takeIf { it.isNotEmpty() }?.let(vm::saveMyTheme) },
+            onDone = { naming = false },
+        )
+    }
+}
+
+@Composable
+private fun DeleteButton(onClick: () -> Unit) {
+    Box(Modifier.size(40.dp).clip(CircleShape).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+        CompositionLocalProvider(LocalInk provides MaterialTheme.colorScheme.onSurfaceVariant) {
+            Glyph(Modifier.size(20.dp)) { drawCross(it) }
+        }
+    }
+}
+
+@Composable
+private fun HistoryPage(vm: LauncherViewModel) {
+    val context = LocalContext.current
+    val format = remember { SimpleDateFormat("d MMM 'à' HH:mm", Locale.FRENCH) }
+    var pickingFor by rememberSaveable { mutableStateOf<Long?>(null) }
+    val picker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        val until = pickingFor
+        pickingFor = null
+        if (uri != null && until != null) vm.attachHistoryImage(until, uri)
+    }
+    if (vm.themeHistory.isEmpty()) {
+        Text(
+            "Aucun thème dans l'historique pour l'instant. Quand tu changes de thème, l'ancien arrive ici.",
+            fontSize = 15.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 40.dp, vertical = 32.dp),
+        )
+    }
+    vm.themeHistory.forEach { entry ->
+        val theme = entry.theme
+        val unknown = theme.wallpaper == null && theme.wallFile == null
+        SettingRow(
+            theme.name,
+            "Jusqu'au ${format.format(Date(entry.until))}" + if (unknown) " · fond non enregistré" else "",
+            leading = { ThemePreview(vm, theme, Modifier.size(48.dp, 100.dp)) },
+            trailing = { DeleteButton { vm.deleteHistory(entry.until) } },
+            below = if (unknown) {
+                {
+                    TextButton(
+                        onClick = {
+                            pickingFor = entry.until
+                            picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+                        },
+                        contentPadding = PaddingValues(0.dp),
+                    ) { Text("Associer une image") }
+                }
+            } else {
+                null
+            },
+        ) {
+            vm.applyTheme(theme)
+            toast(context, "Thème remis")
+        }
+    }
+}
+
+private val wallCache = object : LruCache<Pair<Any, Int>, ImageBitmap>(48 * 1024 * 1024) {
+    override fun sizeOf(key: Pair<Any, Int>, value: ImageBitmap) = value.width * value.height * 4
+}
+
+private fun decodeWallpaper(key: Any, targetWidth: Int, decode: (BitmapFactory.Options) -> Bitmap?): ImageBitmap {
+    val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    decode(bounds)
+    var sample = 1
+    while (bounds.outWidth / (sample * 2) >= targetWidth * 0.9f) sample *= 2
+    wallCache.get(key to sample)?.let { return it }
+    val bitmap = decode(BitmapFactory.Options().apply { inSampleSize = sample })!!.asImageBitmap()
+    wallCache.put(key to sample, bitmap)
+    return bitmap
+}
+
+@Composable
+private fun WallpaperImage(wall: Wallpaper, modifier: Modifier, onDarkText: (Boolean) -> Unit = {}) {
+    val resources = LocalContext.current.resources
+    WallpaperBitmap(wall.res, modifier, onDarkText) { BitmapFactory.decodeResource(resources, wall.res, it) }
+}
+
+@Composable
+private fun WallpaperImage(file: File, modifier: Modifier, onDarkText: (Boolean) -> Unit = {}) =
+    WallpaperBitmap(file.path, modifier, onDarkText) { BitmapFactory.decodeFile(file.path, it) }
+
+private val darkTextCache = java.util.concurrent.ConcurrentHashMap<Any, Boolean>()
+
+@Composable
+private fun WallpaperBitmap(key: Any, modifier: Modifier, onDarkText: (Boolean) -> Unit, decode: (BitmapFactory.Options) -> Bitmap?) {
+    BoxWithConstraints(modifier) {
+        val target = constraints.maxWidth.coerceAtLeast(1)
+        val bitmap by produceState<ImageBitmap?>(null, key, target) {
+            value = withContext(Dispatchers.IO) {
+                decodeWallpaper(key, target, decode).also { image ->
+                    if (!darkTextCache.containsKey(key)) {
+                        val hints = android.app.WallpaperColors.fromBitmap(image.asAndroidBitmap()).colorHints
+                        darkTextCache[key] = hints and android.app.WallpaperColors.HINT_SUPPORTS_DARK_TEXT != 0
+                    }
+                }
+            }
+            onDarkText(darkTextCache.getValue(key))
+        }
+        bitmap?.let { Image(it, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop) }
+    }
+}
+
+@Composable
+fun ThemePreview(vm: LauncherViewModel, theme: Theme, modifier: Modifier = Modifier) {
+    var imageDarkText by remember(theme.wallpaper, theme.wallFile) { mutableStateOf<Boolean?>(null) }
+    val ink = theme.ink?.let { Color(it) } ?: imageDarkText?.let { if (it) Color.Black else Color.White } ?: vm.inkColor
+    val density = LocalDensity.current
+    val screen = LocalConfiguration.current.screenWidthDp.toFloat()
+    val apps = vm.homeFavorites.filterIsInstance<AppItem>().take(6).map { it.app }
+    BoxWithConstraints(modifier.aspectRatio(9f / 19f, matchHeightConstraintsFirst = true)) {
+        val f = maxWidth.value / screen
+        fun d(v: Float): Dp = (v * f).dp
+        fun t(v: Float): TextUnit = with(density) { (v * f).dp.toSp() }
+        val shape = RoundedCornerShape(minOf(28.dp, maxWidth * 0.14f))
+        val clockWidth = maxWidth - d(58f) - d(56f)
+        Box(
+            Modifier
+                .fillMaxSize()
+                .shadow(minOf(6.dp, maxWidth * 0.03f), shape)
+                .clip(shape)
+                .background(MaterialTheme.colorScheme.surfaceVariant),
+        ) {
+            val wall = theme.wallpaper
+            val file = theme.wallFile
+            if (wall != null) {
+                WallpaperImage(wall, Modifier.fillMaxSize()) { imageDarkText = it }
+            } else if (file != null) {
+                WallpaperImage(file, Modifier.fillMaxSize()) { imageDarkText = it }
+            } else {
+                Text(
+                    "Ton fond d'écran actuel",
+                    fontSize = t(14f),
+                    lineHeight = t(18f),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.align(Alignment.BottomCenter).padding(start = d(24f), end = d(24f), bottom = d(28f)),
+                )
+            }
+            CompositionLocalProvider(LocalInk provides ink, LocalIconBadge provides theme.badge) {
+                ProvideTextStyle(LocalTextStyle.current.copy(fontFamily = listFamily(theme.font), color = ink)) {
+                    Column(Modifier.fillMaxSize().padding(top = d(44f), end = d(58f))) {
+                        PreviewClock(theme.clock, ink, availableWidth = clockWidth, size = ::t, modifier = Modifier.padding(horizontal = d(28f)))
+                        Text(
+                            SimpleDateFormat("EEE d MMM", Locale.getDefault()).format(Date()),
+                            fontSize = t(15f),
+                            softWrap = false,
+                            modifier = Modifier.padding(start = d(28f), top = d(6f)),
+                        )
+                        Spacer(Modifier.height(d(20f)))
+                        apps.forEach { app ->
+                            Row(Modifier.height(d(56f)).padding(start = d(44f)), verticalAlignment = Alignment.CenterVertically) {
+                                if (theme.icons != IconStyle.NONE) {
+                                    AppIcon(app, theme.icons, d(24f))
+                                    Spacer(Modifier.width(d(32f)))
+                                }
+                                Text(app.label, fontSize = t(17f), fontWeight = FontWeight.Light, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+                    Column(Modifier.align(Alignment.BottomEnd).padding(end = d(14f), bottom = d(43f)).width(d(30f))) {
+                        (listOf("★") + ('A'..'Z').map { it.toString() }).forEach { letter ->
+                            Box(Modifier.fillMaxWidth().height(d(20.8f)), contentAlignment = Alignment.Center) {
+                                Text(letter, fontSize = t(12f), color = ink.copy(alpha = 0.9f), softWrap = false)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PreviewClock(style: ClockStyle, ink: Color, availableWidth: Dp, size: (Float) -> TextUnit, modifier: Modifier) {
+    val density = LocalDensity.current
+    val now = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
+    val text = if (style == ClockStyle.RELIEF) now.replace(":", "") else now
+    val base = when (style) {
+        ClockStyle.RELIEF -> 104
+        ClockStyle.BOLD -> 84
+        ClockStyle.THIN -> 66
+        else -> style.size
+    }
+    val wanted = size(base.toFloat())
+    val textStyle = TextStyle(
+        fontFamily = clockFamily(style) ?: FontFamily.Default,
+        fontWeight = clockWeight(style),
+        fontSize = wanted,
+        lineHeight = wanted,
+        color = ink,
+    ).let {
+        if (style == ClockStyle.RELIEF) {
+            it.copy(brush = Brush.linearGradient(listOf(ink.copy(alpha = 0.25f), ink.copy(alpha = 0.75f), ink.copy(alpha = 0.35f))))
+        } else {
+            it
+        }
+    }
+    val measurer = rememberTextMeasurer()
+    val width = remember(text, textStyle) { measurer.measure(text, textStyle, softWrap = false).size.width }
+    val available = with(density) { availableWidth.toPx() }
+    val fit = if (width > available) wanted * (available / width) else wanted
+    Text(text, style = textStyle.copy(fontSize = fit, lineHeight = fit), softWrap = false, maxLines = 1, modifier = modifier)
+}
+
+@Composable
+private fun RoundButton(onClick: () -> Unit, draw: DrawScope.(Color) -> Unit) {
+    Box(
+        Modifier
+            .size(52.dp)
+            .shadow(4.dp, CircleShape)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        CompositionLocalProvider(LocalInk provides MaterialTheme.colorScheme.onSurface) { Glyph(Modifier.size(22.dp), draw) }
+    }
+}
+
+private class EditorTab(val label: String, val draw: DrawScope.(Color) -> Unit)
+
+private val EditorTabs = listOf(
+    EditorTab("Icônes") { drawShapes(it) },
+    EditorTab("Horloge") { drawClockFace(it) },
+    EditorTab("Police") { drawLetter(it) },
+    EditorTab("Couleur") { drawDrop(it) },
+    EditorTab("Fond") { drawPicture(it) },
+)
+
+@Composable
+private fun ThemeEditor(vm: LauncherViewModel, initial: Theme, onClose: () -> Unit) {
+    val context = LocalContext.current
+    var draft by remember(initial) { mutableStateOf(initial) }
+    val initialFile = remember(initial) { initial.wallFile }
+    var tab by remember { mutableIntStateOf(0) }
+    Surface(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { } }, color = MaterialTheme.colorScheme.surface) {
+        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(bottom = 12.dp)) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                RoundButton(onClick = onClose) { drawBack(it) }
+                RoundButton(onClick = {
+                    vm.applyTheme(draft, name = if (draft == initial) initial.name else "Personnalisé")
+                    toast(context, "Thème appliqué")
+                    onClose()
+                }) { drawCheck(it) }
+            }
+            Box(Modifier.weight(1f).fillMaxWidth().padding(vertical = 8.dp), contentAlignment = Alignment.Center) {
+                ThemePreview(vm, draft, Modifier.fillMaxHeight())
+            }
+            Box(Modifier.fillMaxWidth().height(220.dp).padding(horizontal = 20.dp, vertical = 12.dp)) {
+                when (tab) {
+                    0 -> IconsTab(draft) { draft = it }
+                    1 -> ClockTab(draft) { draft = it }
+                    2 -> FontTab(draft) { draft = it }
+                    3 -> ColorTab(draft) { draft = it }
+                    else -> WallpaperTab(draft, initialFile) { draft = it }
+                }
+            }
+            Row(
+                Modifier
+                    .padding(horizontal = 16.dp)
+                    .fillMaxWidth()
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                    .padding(6.dp),
+            ) {
+                EditorTabs.forEachIndexed { i, t ->
+                    Column(
+                        Modifier
+                            .weight(1f)
+                            .clip(CircleShape)
+                            .background(if (i == tab) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
+                            .clickable { tab = i }
+                            .padding(vertical = 8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        CompositionLocalProvider(LocalInk provides MaterialTheme.colorScheme.onSurface) { Glyph(Modifier.size(20.dp), t.draw) }
+                        Text(t.label, fontSize = 12.sp, maxLines = 1, modifier = Modifier.padding(top = 4.dp))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun IconsTab(draft: Theme, onChange: (Theme) -> Unit) {
+    Column {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            IconStyle.entries.forEach { style ->
+                FilterChip(selected = draft.icons == style, onClick = { onChange(draft.copy(icons = style)) }, label = { Text(style.label) })
+            }
+        }
+        Row(
+            Modifier.fillMaxWidth().clickable { onChange(draft.copy(badge = !draft.badge)) }.padding(vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("Pastilles", fontSize = 17.sp, modifier = Modifier.weight(1f))
+            Switch(checked = draft.badge, onCheckedChange = { onChange(draft.copy(badge = it)) })
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ClockTab(draft: Theme, onChange: (Theme) -> Unit) {
+    FlowRow(Modifier.verticalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        ClockStyle.entries.forEach { style ->
+            FilterChip(
+                selected = draft.clock == style,
+                onClick = { onChange(draft.copy(clock = style)) },
+                label = { Text(style.label, fontFamily = clockFamily(style), fontWeight = clockWeight(style), fontSize = 18.sp) },
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun FontTab(draft: Theme, onChange: (Theme) -> Unit) {
+    FlowRow(Modifier.verticalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        ListFont.entries.forEach { font ->
+            FilterChip(
+                selected = draft.font == font,
+                onClick = { onChange(draft.copy(font = font)) },
+                label = { Text(font.label, fontFamily = listFamily(font), fontSize = 17.sp) },
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ColorTab(draft: Theme, onChange: (Theme) -> Unit) {
+    val ring = MaterialTheme.colorScheme.primary
+    val outline = MaterialTheme.colorScheme.outlineVariant
+    FlowRow(
+        Modifier.verticalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(Modifier.height(48.dp), contentAlignment = Alignment.Center) {
+            FilterChip(selected = draft.ink == null, onClick = { onChange(draft.copy(ink = null)) }, label = { Text("Auto") })
+        }
+        InkSwatches.forEach { color ->
+            val selected = draft.ink == color
+            Box(
+                Modifier
+                    .size(48.dp)
+                    .border(if (selected) 3.dp else 0.dp, if (selected) ring else Color.Transparent, CircleShape)
+                    .padding(if (selected) 6.dp else 2.dp)
+                    .clip(CircleShape)
+                    .background(Color(color))
+                    .border(1.dp, outline, CircleShape)
+                    .clickable { onChange(draft.copy(ink = color)) },
+            )
+        }
+    }
+}
+
+@Composable
+private fun WallpaperTab(draft: Theme, file: File?, onChange: (Theme) -> Unit) {
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        WallpaperChoice("Garder mon fond", draft.wallpaper == null && draft.wallpaperFile == null, { onChange(draft.copy(wallpaper = null, wallpaperFile = null)) }) {
+            CompositionLocalProvider(LocalInk provides MaterialTheme.colorScheme.onSurfaceVariant) { Glyph(Modifier.size(22.dp)) { drawPicture(it) } }
+        }
+        if (file != null) {
+            WallpaperChoice("Ton image", draft.wallpaper == null && draft.wallpaperFile == file.path, { onChange(draft.copy(wallpaper = null, wallpaperFile = file.path)) }) {
+                WallpaperImage(file, Modifier.fillMaxSize())
+            }
+        }
+        Wallpaper.entries.forEach { wall ->
+            WallpaperChoice(wall.label, draft.wallpaper == wall, { onChange(draft.copy(wallpaper = wall, wallpaperFile = null)) }) {
+                WallpaperImage(wall, Modifier.fillMaxSize())
+            }
+        }
+    }
+}
+
+@Composable
+private fun WallpaperChoice(label: String, selected: Boolean, onClick: () -> Unit, content: @Composable BoxScope.() -> Unit) {
+    val shape = RoundedCornerShape(14.dp)
+    Column(Modifier.width(64.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(
+            Modifier
+                .size(64.dp, 136.dp)
+                .border(
+                    if (selected) 3.dp else 1.dp,
+                    if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
+                    shape,
+                )
+                .padding(if (selected) 3.dp else 1.dp)
+                .clip(shape)
+                .background(MaterialTheme.colorScheme.surfaceVariant)
+                .clickable(onClick = onClick),
+            contentAlignment = Alignment.Center,
+            content = content,
+        )
+        Text(
+            label,
+            fontSize = 12.sp,
+            lineHeight = 14.sp,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+            modifier = Modifier.padding(top = 6.dp),
+        )
+    }
+}
+
+private fun DrawScope.drawBack(color: Color) {
+    val w = size.width
+    val stroke = Stroke(width = w * 0.08f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    drawLine(color, Offset(w * 0.15f, w * 0.5f), Offset(w * 0.85f, w * 0.5f), w * 0.08f, StrokeCap.Round)
+    drawPath(Path().apply { moveTo(w * 0.42f, w * 0.22f); lineTo(w * 0.15f, w * 0.5f); lineTo(w * 0.42f, w * 0.78f) }, color, style = stroke)
+}
+
+private fun DrawScope.drawLetter(color: Color) {
+    val w = size.width
+    val stroke = Stroke(width = w * 0.08f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    drawPath(Path().apply { moveTo(w * 0.18f, w * 0.88f); lineTo(w * 0.5f, w * 0.12f); lineTo(w * 0.82f, w * 0.88f) }, color, style = stroke)
+    drawLine(color, Offset(w * 0.3f, w * 0.6f), Offset(w * 0.7f, w * 0.6f), w * 0.08f, StrokeCap.Round)
+}
+
+private fun DrawScope.drawDrop(color: Color) {
+    val w = size.width
+    drawPath(
+        Path().apply {
+            moveTo(w * 0.5f, w * 0.08f)
+            cubicTo(w * 0.62f, w * 0.3f, w * 0.82f, w * 0.48f, w * 0.82f, w * 0.64f)
+            cubicTo(w * 0.82f, w * 0.82f, w * 0.68f, w * 0.92f, w * 0.5f, w * 0.92f)
+            cubicTo(w * 0.32f, w * 0.92f, w * 0.18f, w * 0.82f, w * 0.18f, w * 0.64f)
+            cubicTo(w * 0.18f, w * 0.48f, w * 0.38f, w * 0.3f, w * 0.5f, w * 0.08f)
+            close()
+        },
+        color,
+        style = Stroke(width = w * 0.08f, join = StrokeJoin.Round),
+    )
+}
+
+private fun DrawScope.drawPicture(color: Color) {
+    val w = size.width
+    val stroke = Stroke(width = w * 0.08f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    drawRoundRect(
+        color,
+        Offset(w * 0.1f, w * 0.18f),
+        androidx.compose.ui.geometry.Size(w * 0.8f, w * 0.64f),
+        androidx.compose.ui.geometry.CornerRadius(w * 0.08f),
+        style = stroke,
+    )
+    drawPath(Path().apply { moveTo(w * 0.14f, w * 0.74f); lineTo(w * 0.4f, w * 0.48f); lineTo(w * 0.58f, w * 0.64f); lineTo(w * 0.68f, w * 0.56f); lineTo(w * 0.86f, w * 0.74f) }, color, style = stroke)
+    drawCircle(color, w * 0.07f, Offset(w * 0.68f, w * 0.36f), style = stroke)
+}

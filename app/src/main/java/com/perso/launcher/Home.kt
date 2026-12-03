@@ -38,6 +38,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -66,6 +67,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -81,6 +84,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -110,12 +114,14 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import androidx.core.content.res.ResourcesCompat
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -161,28 +167,31 @@ fun Home(vm: LauncherViewModel, onAppMenu: (AppEntry) -> Unit, onFolderMenu: (St
     val wave = remember { Animatable(0f) }
     val bubbleAlpha = remember { Animatable(0f) }
 
-    val sections = buildList {
-        vm.sections.forEach { (letter, apps) -> add(Section(letter, letter, apps.map(::AppSectionRow))) }
-        if (vm.folders.isNotEmpty()) add(Section(FOLDERS, "Dossiers", vm.folders.map(::FolderSectionRow)))
-        add(
-            Section(
-                LAUNCHER,
-                "Launcher",
-                vm.recentApps.map(::AppSectionRow) + ActionSectionRow("settings", "Réglages du launcher", onSettings),
+    val sections = remember(vm.sections, vm.folders, vm.recentApps, onSettings) {
+        buildList {
+            vm.sections.forEach { (letter, apps) -> add(Section(letter, letter, apps.map(::AppSectionRow))) }
+            if (vm.folders.isNotEmpty()) add(Section(FOLDERS, "Dossiers", vm.folders.map(::FolderSectionRow)))
+            add(
+                Section(
+                    LAUNCHER,
+                    "Launcher",
+                    vm.recentApps.map(::AppSectionRow) + ActionSectionRow("settings", "Réglages du launcher", onSettings),
+                )
             )
-        )
+        }
     }
-    val items = listOf(STAR) + sections.map { it.key }
+    val items = remember(sections) { listOf(STAR) + sections.map { it.key } }
     val letter = if (scrubbing) scrubKey else vm.pinnedLetter
 
     BackHandler(enabled = vm.pinnedLetter != null) { vm.pinnedLetter = null }
 
     Box(Modifier.fillMaxSize()) {
-        val homeAlpha by animateFloatAsState(if (letter == null) 1f else 0f, tween(250), label = "home")
+        val homeAlpha = animateFloatAsState(if (letter == null) 1f else 0f, tween(250), label = "home")
+        val homeVisible by remember { derivedStateOf { homeAlpha.value > 0f } }
         Box(
             Modifier
                 .fillMaxSize()
-                .alpha(homeAlpha)
+                .graphicsLayer { alpha = homeAlpha.value }
                 .pointerInput(letter == null, vm.movingWidget) {
                     if (vm.movingWidget) detectTapGestures { vm.finishMovingWidget() }
                     else if (letter == null) detectTapGestures(onLongPress = { onSettings() })
@@ -199,7 +208,7 @@ fun Home(vm: LauncherViewModel, onAppMenu: (AppEntry) -> Unit, onFolderMenu: (St
                     ) { _, dy -> total += dy }
                 },
         ) {
-            if (homeAlpha > 0f) HomeContent(vm, onAppMenu, onFolderMenu, onWidgetMenu)
+            if (homeVisible) HomeContent(vm, onAppMenu, onFolderMenu, onWidgetMenu)
         }
 
         var shownLetter by remember { mutableStateOf(letter) }
@@ -288,38 +297,42 @@ fun Home(vm: LauncherViewModel, onAppMenu: (AppEntry) -> Unit, onFolderMenu: (St
                     }
                 },
         ) {
-            val depth = (baseDepth + (letterX - fingerX)).coerceIn(baseDepth * 0.8f, maxDepth) * wave.value
-            val spread = 200f * dp * (baseDepth + (letterX - fingerX)).coerceIn(baseDepth * 0.8f, maxDepth)
             val ink = LocalInk.current.copy(alpha = 0.9f)
             items.forEachIndexed { i, item ->
-                val d = i * itemH + itemH / 2 - fingerY
-                val dx = -depth * exp(-(d * d) / spread)
                 Box(
                     Modifier
-                        .offset { IntOffset((letterX - itemH / 2 + dx).roundToInt(), (i * itemH).roundToInt()) }
+                        .offset {
+                            val reach = (baseDepth + (letterX - fingerX)).coerceIn(baseDepth * 0.8f, maxDepth)
+                            val d = i * itemH + itemH / 2 - fingerY
+                            val dx = -reach * wave.value * exp(-(d * d) / (200f * dp * reach))
+                            IntOffset((letterX - itemH / 2 + dx).roundToInt(), (i * itemH).roundToInt())
+                        }
                         .size(RailItemHeight),
                     contentAlignment = Alignment.Center,
                 ) {
                     when (item) {
                         STAR -> Glyph(Modifier.size(16.dp)) { drawStar(it) }
                         FOLDERS -> Glyph(Modifier.size(13.dp)) { drawDiamond(it) }
-                        LAUNCHER -> Glyph(Modifier.size(8.dp)) { drawRing(it) }
+                        LAUNCHER -> Glyph(Modifier.size(14.dp)) { drawGear(it) }
                         else -> Text(item, color = ink, fontSize = 16.sp, fontWeight = FontWeight.Normal, softWrap = false)
                     }
                 }
             }
         }
 
+        val bubbleVisible by remember { derivedStateOf { bubbleAlpha.value > 0f } }
         val coords = railCoords
-        if (bubbleAlpha.value > 0f && coords != null) {
-            val bubble = 44f * dp
-            val origin = coords.positionInRoot()
-            val x = (origin.x + fingerX - 129f * dp).coerceAtLeast(14f * dp + bubble / 2) - bubble / 2
-            val y = origin.y + fingerY - bubble / 2
+        if (bubbleVisible && coords != null) {
             Box(
                 Modifier
-                    .offset { IntOffset(x.roundToInt(), y.roundToInt()) }
-                    .alpha(bubbleAlpha.value)
+                    .offset {
+                        val bubble = 44f * dp
+                        val origin = coords.positionInRoot()
+                        val x = (origin.x + fingerX - 129f * dp).coerceAtLeast(14f * dp + bubble / 2) - bubble / 2
+                        val y = origin.y + fingerY - bubble / 2
+                        IntOffset(x.roundToInt(), y.roundToInt())
+                    }
+                    .graphicsLayer { alpha = bubbleAlpha.value }
                     .size(44.dp)
                     .shadow(7.dp, CircleShape)
                     .background(paperColor(), CircleShape),
@@ -328,7 +341,7 @@ fun Home(vm: LauncherViewModel, onAppMenu: (AppEntry) -> Unit, onFolderMenu: (St
                 when (val key = scrubKey) {
                     null -> Glyph(Modifier.size(20.dp)) { drawStar(it) }
                     FOLDERS -> Glyph(Modifier.size(18.dp)) { drawDiamond(it) }
-                    LAUNCHER -> Glyph(Modifier.size(10.dp)) { drawRing(it) }
+                    LAUNCHER -> Glyph(Modifier.size(20.dp)) { drawGear(it) }
                     else -> Text(key, color = Color(0xFF767676), fontSize = 22.sp)
                 }
             }
@@ -347,7 +360,7 @@ private fun SectionList(
 ) {
     val listState = rememberLazyListState()
     val statusTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
-    val othersAlpha by animateFloatAsState(if (othersVisible) 1f else 0f, tween(190), label = "others")
+    val othersAlpha = animateFloatAsState(if (othersVisible) 1f else 0f, tween(190), label = "others")
     val headerIndex = remember(sections) {
         var index = 0
         sections.associate { section -> (section.key to index).also { index += 1 + section.rows.size } }
@@ -361,22 +374,22 @@ private fun SectionList(
         modifier = Modifier.fillMaxSize().statusBarsPadding(),
     ) {
         sections.forEach { section ->
-            val alpha = if (section.key == selected) 1f else othersAlpha
+            val fade = if (section.key == selected) Modifier else Modifier.graphicsLayer { alpha = othersAlpha.value }
             item(key = "h:" + section.key) {
                 Text(
                     section.title,
                     color = LocalInk.current.copy(alpha = 0.85f),
                     fontSize = 18.sp,
-                    modifier = Modifier.alpha(alpha).padding(start = 49.dp, top = 8.dp, bottom = 4.dp),
+                    modifier = fade.padding(start = 49.dp, top = 8.dp, bottom = 4.dp),
                 )
             }
             items(section.rows, key = { section.key + it.key }) { row ->
-                Box(Modifier.alpha(alpha)) {
+                Box(fade) {
                     when (row) {
                         is AppSectionRow -> AppRow(row.app, vm.iconStyle, big = true, onClick = { vm.launch(row.app) }, onLongClick = { onAppMenu(row.app) })
                         is FolderSectionRow -> FolderRow(vm, row.folder, big = true, onLongClick = { onFolderMenu(row.folder.id) })
                         is ActionSectionRow -> ItemRow(row.label, true, true, onClick = row.onClick, onLongClick = row.onClick) {
-                            Glyph(Modifier.size(it)) { c -> drawRing(c) }
+                            Glyph(Modifier.size(it)) { c -> drawGear(c) }
                         }
                     }
                 }
@@ -446,21 +459,26 @@ private fun Widget(vm: LauncherViewModel, onWidgetMenu: () -> Unit) {
                 Modifier.fillMaxWidth().padding(horizontal = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally),
             ) {
-                Column(Modifier.weight(1f, fill = false), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Clock(vm, onWidgetMenu, scale = if (mediaShown) 0.8f else 1f, trim = true)
-                    InfoLine(vm, onWidgetMenu)
-                    vm.event?.let { EventLine(vm, it, onWidgetMenu) }
+                var columnHeight by remember { mutableIntStateOf(0) }
+                var clockInkTop by remember { mutableFloatStateOf(0f) }
+                var dateGap by remember { mutableFloatStateOf(0f) }
+                var eventGap by remember { mutableFloatStateOf(0f) }
+                val bottomGap = (if (vm.event != null) eventGap else dateGap) + 4f * density.density
+                Column(
+                    Modifier.weight(1f, fill = false).onSizeChanged { columnHeight = it.height },
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Clock(vm, onWidgetMenu, scale = if (mediaShown) 0.8f else 1f, trim = true) { clockInkTop = it }
+                    InfoLine(vm, onWidgetMenu, compact = true) { dateGap = it }
+                    vm.event?.let { EventLine(vm, it, onWidgetMenu, compact = true) { gap -> eventGap = gap } }
                 }
-                MediaSlot(vm, media, horizontal = true) { CompactMediaCard(vm, it, onWidgetMenu) }
+                MediaSlot(vm, media, horizontal = true) { CompactMediaCard(vm, it, onWidgetMenu, columnHeight, clockInkTop, bottomGap) }
             }
         } else {
-            Column(
-                Modifier.fillMaxWidth().padding(horizontal = RailTouchWidth + RailEdgeGap),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
+            Column(Modifier.padding(end = RailTouchWidth + RailEdgeGap)) {
                 Clock(vm, onWidgetMenu, scale = 1f, trim = false)
-                InfoLine(vm, onWidgetMenu)
-                vm.event?.let { EventLine(vm, it, onWidgetMenu) }
+                InfoLine(vm, onWidgetMenu, compact = false)
+                vm.event?.let { EventLine(vm, it, onWidgetMenu, compact = false) }
                 MediaSlot(vm, media, horizontal = false) { MediaCard(vm, it, onWidgetMenu) }
             }
         }
@@ -524,7 +542,7 @@ private fun MediaSlot(vm: LauncherViewModel, media: MediaInfo?, horizontal: Bool
 }
 
 @Composable
-private fun Clock(vm: LauncherViewModel, onWidgetMenu: () -> Unit, scale: Float, trim: Boolean) {
+private fun Clock(vm: LauncherViewModel, onWidgetMenu: () -> Unit, scale: Float, trim: Boolean, onInkTop: (Float) -> Unit = {}) {
     val context = LocalContext.current
     val ink = LocalInk.current
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -542,6 +560,8 @@ private fun Clock(vm: LauncherViewModel, onWidgetMenu: () -> Unit, scale: Float,
             onClick = { context.startActivity(Intent(AlarmClock.ACTION_SHOW_ALARMS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) },
             onLongClick = onWidgetMenu,
         )
+        .padding(horizontal = if (trim) 0.dp else 28.dp)
+    val ink2 = { layout: TextLayoutResult -> onInkTop(inkTop(context, vm.clockStyle, layout)) }
     when (vm.clockStyle) {
         ClockStyle.RELIEF -> Text(
             time.replace(":", ""),
@@ -553,9 +573,10 @@ private fun Clock(vm: LauncherViewModel, onWidgetMenu: () -> Unit, scale: Float,
                 brush = Brush.linearGradient(listOf(ink.copy(alpha = 0.25f), ink.copy(alpha = 0.75f), ink.copy(alpha = 0.35f))),
                 shadow = androidx.compose.ui.graphics.Shadow(ink.copy(alpha = 0.35f), Offset(6f, 6f), 10f),
             ),
+            onTextLayout = ink2,
             modifier = modifier,
         )
-        ClockStyle.BOLD -> Text(time, color = ink, fontFamily = BigShoulders, fontWeight = FontWeight.Black, fontSize = 84.sp * scale, lineHeight = 84.sp * scale, softWrap = false, style = if (trim) TrimmedLine else androidx.compose.ui.text.TextStyle.Default, modifier = modifier)
+        ClockStyle.BOLD -> Text(time, color = ink, fontFamily = BigShoulders, fontWeight = FontWeight.Black, fontSize = 84.sp * scale, lineHeight = 84.sp * scale, softWrap = false, style = if (trim) TrimmedLine else androidx.compose.ui.text.TextStyle.Default, onTextLayout = ink2, modifier = modifier)
         ClockStyle.THIN -> Text(
             time,
             color = ink,
@@ -563,14 +584,34 @@ private fun Clock(vm: LauncherViewModel, onWidgetMenu: () -> Unit, scale: Float,
             fontSize = 66.sp * scale,
             softWrap = false,
             style = if (trim) TrimmedLine.copy(lineHeight = 66.sp * scale) else androidx.compose.ui.text.TextStyle.Default,
+            onTextLayout = ink2,
             modifier = modifier,
         )
-        else -> FittedClock(time, vm.clockStyle, scale, trim, modifier)
+        else -> FittedClock(time, vm.clockStyle, scale, trim, modifier, ink2)
     }
 }
 
+/** Distance entre le haut du texte de l'horloge et le haut réel de ses chiffres. */
+private fun inkTop(context: Context, style: ClockStyle, layout: TextLayoutResult): Float {
+    val (font, weight) = when (style) {
+        ClockStyle.RELIEF -> R.font.bebas_neue to 400
+        ClockStyle.BOLD -> R.font.big_shoulders to 900
+        ClockStyle.THIN -> R.font.manrope to 200
+        else -> style.font!! to 400
+    }
+    val text = layout.layoutInput.text.text
+    val paint = android.graphics.Paint().apply {
+        typeface = ResourcesCompat.getFont(context, font)
+        fontVariationSettings = "'wght' $weight"
+        textSize = with(layout.layoutInput.density) { layout.layoutInput.style.fontSize.toPx() }
+    }
+    val bounds = android.graphics.Rect()
+    paint.getTextBounds(text, 0, text.length, bounds)
+    return layout.firstBaseline + bounds.top
+}
+
 @Composable
-private fun FittedClock(time: String, style: ClockStyle, scale: Float, trim: Boolean, modifier: Modifier) {
+private fun FittedClock(time: String, style: ClockStyle, scale: Float, trim: Boolean, modifier: Modifier, onTextLayout: (TextLayoutResult) -> Unit) {
     val ink = LocalInk.current
     val family = remember(style) { FontFamily(Font(style.font!!)) }
     val measurer = rememberTextMeasurer()
@@ -580,12 +621,12 @@ private fun FittedClock(time: String, style: ClockStyle, scale: Float, trim: Boo
             .copy(fontFamily = family, fontSize = wanted, lineHeight = wanted)
         val width = measurer.measure(time, base, softWrap = false).size.width
         val fit = if (width > constraints.maxWidth) wanted * (constraints.maxWidth.toFloat() / width) else wanted
-        Text(time, color = ink, softWrap = false, maxLines = 1, style = base.copy(fontSize = fit, lineHeight = fit))
+        Text(time, color = ink, softWrap = false, maxLines = 1, style = base.copy(fontSize = fit, lineHeight = fit), onTextLayout = onTextLayout)
     }
 }
 
 @Composable
-private fun InfoLine(vm: LauncherViewModel, onWidgetMenu: () -> Unit) {
+private fun InfoLine(vm: LauncherViewModel, onWidgetMenu: () -> Unit, compact: Boolean, onBaselineGap: (Float) -> Unit = {}) {
     val context = LocalContext.current
     val ink = LocalInk.current
     val battery = rememberBattery()
@@ -598,6 +639,7 @@ private fun InfoLine(vm: LauncherViewModel, onWidgetMenu: () -> Unit) {
     }
     Row(
         Modifier
+            .padding(horizontal = if (compact) 0.dp else 28.dp)
             .padding(top = 6.dp, bottom = 4.dp)
             .combinedClickable(
                 onClick = {
@@ -609,7 +651,13 @@ private fun InfoLine(vm: LauncherViewModel, onWidgetMenu: () -> Unit) {
             ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(SimpleDateFormat("EEE d MMM", Locale.getDefault()).format(Date(now)), color = ink, fontSize = 15.sp, softWrap = false)
+        Text(
+            SimpleDateFormat("EEE d MMM", Locale.getDefault()).format(Date(now)),
+            color = ink,
+            fontSize = 15.sp,
+            softWrap = false,
+            onTextLayout = { onBaselineGap(it.size.height - it.lastBaseline) },
+        )
         if (vm.showBattery && battery != null) {
             Spacer(Modifier.width(10.dp))
             if (battery.second) Glyph(Modifier.size(12.dp)) { drawBolt(it) }
@@ -619,20 +667,41 @@ private fun InfoLine(vm: LauncherViewModel, onWidgetMenu: () -> Unit) {
 }
 
 @Composable
-private fun EventLine(vm: LauncherViewModel, e: EventInfo, onWidgetMenu: () -> Unit) {
+private fun EventLine(vm: LauncherViewModel, e: EventInfo, onWidgetMenu: () -> Unit, compact: Boolean, onBaselineGap: (Float) -> Unit = {}) {
     val ink = LocalInk.current
     val fmt = SimpleDateFormat("HH:mm", Locale.getDefault())
     val time = (if (e.allDay) "Toute la journée" else "${fmt.format(Date(e.begin))}–${fmt.format(Date(e.end))}") +
         if (e.more > 0) " +${e.more}" else ""
-    Column(
-        Modifier
-            .combinedClickable(onClick = { vm.openEvent(e) }, onLongClick = onWidgetMenu)
-            .padding(top = 8.dp, bottom = 4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Text(e.title, color = ink, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Spacer(Modifier.height(2.dp))
-        Text(time, color = ink.copy(alpha = 0.7f), fontSize = 14.sp, maxLines = 1, softWrap = false)
+    if (compact) {
+        Column(
+            Modifier
+                .combinedClickable(onClick = { vm.openEvent(e) }, onLongClick = onWidgetMenu)
+                .padding(top = 8.dp, bottom = 4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text(e.title, color = ink, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.height(2.dp))
+            Text(
+                time,
+                color = ink.copy(alpha = 0.7f),
+                fontSize = 14.sp,
+                maxLines = 1,
+                softWrap = false,
+                onTextLayout = { onBaselineGap(it.size.height - it.lastBaseline) },
+            )
+        }
+    } else {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .combinedClickable(onClick = { vm.openEvent(e) }, onLongClick = onWidgetMenu)
+                .padding(horizontal = 28.dp)
+                .padding(top = 8.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(e.title, color = ink, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+            Text(" · $time", color = ink, fontSize = 15.sp, maxLines = 1, softWrap = false)
+        }
     }
 }
 
@@ -663,12 +732,13 @@ private fun MediaCard(vm: LauncherViewModel, media: MediaInfo, onWidgetMenu: () 
     val ink = LocalInk.current
     Row(
         Modifier
+            .fillMaxWidth()
             .combinedClickable(onClick = vm::openMediaApp, onLongClick = onWidgetMenu)
-            .padding(vertical = 10.dp),
+            .padding(horizontal = 28.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        AlbumArt(media, 76.dp)
-        Column(Modifier.widthIn(max = 150.dp).padding(start = 18.dp)) {
+        AlbumArt(media, Modifier.size(76.dp))
+        Column(Modifier.weight(1f).padding(start = 18.dp)) {
             Text(media.title, color = ink, fontSize = 15.sp, maxLines = 1, modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE))
             Spacer(Modifier.height(2.dp))
             Text(media.artist, color = ink.copy(alpha = 0.7f), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -679,28 +749,33 @@ private fun MediaCard(vm: LauncherViewModel, media: MediaInfo, onWidgetMenu: () 
 }
 
 @Composable
-private fun CompactMediaCard(vm: LauncherViewModel, media: MediaInfo, onWidgetMenu: () -> Unit) {
+private fun CompactMediaCard(vm: LauncherViewModel, media: MediaInfo, onWidgetMenu: () -> Unit, heightPx: Int, topPx: Float, bottomPx: Float) {
     val ink = LocalInk.current
+    val density = LocalDensity.current
+    val height = with(density) { heightPx.toDp() }
     Column(
         Modifier
             .width(120.dp)
+            .then(if (heightPx > 0) Modifier.height(height) else Modifier)
             .combinedClickable(onClick = vm::openMediaApp, onLongClick = onWidgetMenu)
-            .padding(top = 14.dp, bottom = 6.dp),
+            .padding(top = with(density) { topPx.toDp() }, bottom = with(density) { bottomPx.toDp() }),
         horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.SpaceBetween,
     ) {
-        AlbumArt(media, 100.dp)
-        Spacer(Modifier.height(10.dp))
-        Text(media.title, color = ink, fontSize = 13.sp, maxLines = 1, modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE))
-        Spacer(Modifier.height(6.dp))
-        MediaControls(vm, media, play = 34.dp, skip = 30.dp, gap = 2.dp)
+        AlbumArt(media, Modifier.weight(1f, fill = false).aspectRatio(1f, matchHeightConstraintsFirst = true))
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            Spacer(Modifier.height(8.dp))
+            Text(media.title, color = ink, fontSize = 13.sp, maxLines = 1, modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE))
+            Spacer(Modifier.height(6.dp))
+            MediaControls(vm, media, play = 34.dp, skip = 30.dp, gap = 2.dp)
+        }
     }
 }
 
 @Composable
-private fun AlbumArt(media: MediaInfo, size: Dp) {
+private fun AlbumArt(media: MediaInfo, modifier: Modifier) {
     Box(
-        Modifier
-            .size(size)
+        modifier
             .shadow(4.dp, RoundedCornerShape(10.dp))
             .clip(RoundedCornerShape(10.dp))
             .background(LocalInk.current.copy(alpha = 0.1f)),
@@ -840,10 +915,6 @@ fun DrawScope.drawDiamond(color: Color) {
     val w = size.width
     val path = Path().apply { moveTo(w / 2, w * 0.05f); lineTo(w * 0.95f, w / 2); lineTo(w / 2, w * 0.95f); lineTo(w * 0.05f, w / 2); close() }
     drawPath(path, color, style = Stroke(width = w * 0.09f))
-}
-
-fun DrawScope.drawRing(color: Color) {
-    drawCircle(color, size.minDimension * 0.4f, style = Stroke(width = size.minDimension * 0.045f))
 }
 
 fun DrawScope.drawStar(color: Color) {
@@ -1037,4 +1108,30 @@ fun DrawScope.drawCross(color: Color) {
     val cap = androidx.compose.ui.graphics.StrokeCap.Round
     drawLine(color, Offset(w * 0.22f, w * 0.22f), Offset(w * 0.78f, w * 0.78f), w * 0.08f, cap)
     drawLine(color, Offset(w * 0.78f, w * 0.22f), Offset(w * 0.22f, w * 0.78f), w * 0.08f, cap)
+}
+
+fun DrawScope.drawHouse(color: Color) {
+    val w = size.width
+    val stroke = Stroke(width = w * 0.08f, cap = androidx.compose.ui.graphics.StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round)
+    drawPath(Path().apply { moveTo(w * 0.1f, w * 0.48f); lineTo(w * 0.5f, w * 0.12f); lineTo(w * 0.9f, w * 0.48f) }, color, style = stroke)
+    drawPath(Path().apply { moveTo(w * 0.22f, w * 0.38f); lineTo(w * 0.22f, w * 0.88f); lineTo(w * 0.78f, w * 0.88f); lineTo(w * 0.78f, w * 0.38f) }, color, style = stroke)
+    drawPath(Path().apply { moveTo(w * 0.42f, w * 0.88f); lineTo(w * 0.42f, w * 0.64f); lineTo(w * 0.58f, w * 0.64f); lineTo(w * 0.58f, w * 0.88f) }, color, style = stroke)
+}
+
+fun DrawScope.drawBrush(color: Color) {
+    val w = size.width
+    val stroke = Stroke(width = w * 0.08f, cap = androidx.compose.ui.graphics.StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round)
+    drawLine(color, Offset(w * 0.88f, w * 0.12f), Offset(w * 0.52f, w * 0.5f), w * 0.08f, androidx.compose.ui.graphics.StrokeCap.Round)
+    drawPath(
+        Path().apply {
+            moveTo(w * 0.44f, w * 0.48f)
+            lineTo(w * 0.54f, w * 0.58f)
+            cubicTo(w * 0.56f, w * 0.78f, w * 0.36f, w * 0.9f, w * 0.12f, w * 0.88f)
+            cubicTo(w * 0.2f, w * 0.8f, w * 0.18f, w * 0.7f, w * 0.24f, w * 0.62f)
+            cubicTo(w * 0.3f, w * 0.54f, w * 0.38f, w * 0.5f, w * 0.44f, w * 0.48f)
+            close()
+        },
+        color,
+        style = stroke,
+    )
 }

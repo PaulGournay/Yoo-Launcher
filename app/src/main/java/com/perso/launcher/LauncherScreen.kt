@@ -5,7 +5,6 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
-import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -78,8 +77,9 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.OutlinedTextField
@@ -111,6 +111,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.ui.graphics.ColorMatrix
@@ -142,6 +143,7 @@ import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 val LocalInk = staticCompositionLocalOf { Color.White }
+val LocalIconBadge = staticCompositionLocalOf { false }
 
 val Manrope = FontFamily(
     Font(R.font.manrope, FontWeight.ExtraLight),
@@ -153,6 +155,27 @@ val Manrope = FontFamily(
 )
 val BebasNeue = FontFamily(Font(R.font.bebas_neue))
 val BigShoulders = FontFamily(Font(R.font.big_shoulders, FontWeight.Black))
+
+private val ListFamilies = ListFont.entries.associateWith { if (it == ListFont.MANROPE) Manrope else FontFamily(Font(it.font)) }
+
+fun listFamily(font: ListFont): FontFamily = ListFamilies.getValue(font)
+
+private val ClockFamilies = ClockStyle.entries.associateWith { style ->
+    when (style) {
+        ClockStyle.RELIEF -> BebasNeue
+        ClockStyle.BOLD -> BigShoulders
+        ClockStyle.THIN -> null
+        else -> FontFamily(Font(style.font!!))
+    }
+}
+
+fun clockFamily(style: ClockStyle): FontFamily? = ClockFamilies[style]
+
+fun clockWeight(style: ClockStyle): FontWeight? = when (style) {
+    ClockStyle.THIN -> FontWeight.ExtraLight
+    ClockStyle.BOLD -> FontWeight.Black
+    else -> null
+}
 
 private fun Typography.withFont(f: FontFamily) = Typography(
     displayLarge = displayLarge.copy(fontFamily = f), displayMedium = displayMedium.copy(fontFamily = f),
@@ -166,17 +189,17 @@ private fun Typography.withFont(f: FontFamily) = Typography(
 )
 
 @Composable
-fun paperColor(): Color = if (LocalInk.current == Color.White) Color(0xFF111111) else Color(0xFFF7F7F7)
+fun paperColor(): Color = if (LocalInk.current.luminance() >= 0.5f) Color(0xFF111111) else Color(0xFFF7F7F7)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LauncherScreen(vm: LauncherViewModel) {
-    val ink = if (vm.darkText) Color.Black else Color.White
+    val ink = vm.inkColor
     val view = LocalView.current
-    LaunchedEffect(vm.darkText) {
+    LaunchedEffect(vm.inkIsDark) {
         WindowCompat.getInsetsController((view.context as Activity).window, view).run {
-            isAppearanceLightStatusBars = vm.darkText
-            isAppearanceLightNavigationBars = vm.darkText
+            isAppearanceLightStatusBars = vm.inkIsDark
+            isAppearanceLightNavigationBars = vm.inkIsDark
         }
     }
     val calendarPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { vm.refreshEvent() }
@@ -188,7 +211,7 @@ fun LauncherScreen(vm: LauncherViewModel) {
     }
 
     MaterialTheme(
-        colorScheme = if (vm.darkText) {
+        colorScheme = if (vm.inkIsDark) {
             lightColorScheme(
                 primary = Color(0xFF1A1A1A), onPrimary = Color.White,
                 secondaryContainer = Color(0xFFE4E4E4), onSecondaryContainer = Color(0xFF1A1A1A),
@@ -209,7 +232,8 @@ fun LauncherScreen(vm: LauncherViewModel) {
         },
         typography = Typography().withFont(Manrope),
     ) {
-        CompositionLocalProvider(LocalInk provides ink) {
+        CompositionLocalProvider(LocalInk provides ink, LocalIconBadge provides vm.iconBadge) {
+            val listStyle = LocalTextStyle.current.copy(fontFamily = listFamily(vm.listFont))
             var menuFor by remember { mutableStateOf<Pair<AppEntry, String?>?>(null) }
             var folderMenuFor by remember { mutableStateOf<String?>(null) }
             var renaming by remember { mutableStateOf<AppEntry?>(null) }
@@ -229,13 +253,15 @@ fun LauncherScreen(vm: LauncherViewModel) {
                     label = "home",
                 )
                 Box(Modifier.alpha(homeAlpha)) {
-                    Home(
-                        vm,
-                        onAppMenu = { menuFor = it to null },
-                        onFolderMenu = { folderMenuFor = it },
-                        onSettings = { settingsOpen = true },
-                        onWidgetMenu = { widgetMenuOpen = true },
-                    )
+                    ProvideTextStyle(listStyle) {
+                        Home(
+                            vm,
+                            onAppMenu = { menuFor = it to null },
+                            onFolderMenu = { folderMenuFor = it },
+                            onSettings = { settingsOpen = true },
+                            onWidgetMenu = { widgetMenuOpen = true },
+                        )
+                    }
                 }
 
                 AnimatedVisibility(
@@ -243,14 +269,18 @@ fun LauncherScreen(vm: LauncherViewModel) {
                     enter = slideInVertically { it / 3 } + fadeIn(),
                     exit = slideOutVertically { it / 3 } + fadeOut(),
                 ) {
-                    Drawer(vm, onLongPress = { menuFor = it to null }, onFolderMenu = { folderMenuFor = it })
+                    ProvideTextStyle(listStyle) {
+                        Drawer(vm, onLongPress = { menuFor = it to null }, onFolderMenu = { folderMenuFor = it })
+                    }
                 }
 
                 AnimatedVisibility(visible = vm.editingFavorites, enter = fadeIn(), exit = fadeOut()) {
                     FavoritesEditor(vm)
                 }
 
-                FolderPopup(vm, onAppMenu = { app, folderId -> menuFor = app to folderId }, onFolderMenu = { folderMenuFor = it })
+                ProvideTextStyle(listStyle) {
+                    FolderPopup(vm, onAppMenu = { app, folderId -> menuFor = app to folderId }, onFolderMenu = { folderMenuFor = it })
+                }
 
                 val editing = vm.editingFolder
                 AnimatedVisibility(visible = editing != null, enter = fadeIn(), exit = fadeOut()) {
@@ -279,6 +309,18 @@ fun LauncherScreen(vm: LauncherViewModel) {
                     var last by remember { mutableStateOf(picking) }
                     if (picking != null) last = picking
                     last?.let { id -> if (vm.folders.any { it.id == id }) IconPicker(vm, id) }
+                }
+
+                AnimatedVisibility(visible = settingsOpen, enter = fadeIn(), exit = fadeOut()) {
+                    SettingsScreen(
+                        vm,
+                        onClose = { settingsOpen = false },
+                        onBackup = { settingsOpen = false; backupOpen = true },
+                        onEnableEvent = {
+                            vm.updateShowEvent(true)
+                            if (!vm.hasCalendarPermission()) calendarPermission.launch(Manifest.permission.READ_CALENDAR)
+                        },
+                    )
                 }
             }
 
@@ -346,20 +388,6 @@ fun LauncherScreen(vm: LauncherViewModel) {
                 }
             }
 
-            if (settingsOpen) {
-                ModalBottomSheet(sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), onDismissRequest = { settingsOpen = false }) {
-                    SettingsSheet(
-                        vm,
-                        onEditFavorites = { settingsOpen = false; vm.editingFavorites = true },
-                        onEnableEvent = {
-                            vm.updateShowEvent(true)
-                            if (!vm.hasCalendarPermission()) calendarPermission.launch(Manifest.permission.READ_CALENDAR)
-                        },
-                        onBackup = { settingsOpen = false; backupOpen = true },
-                    )
-                }
-            }
-
             if (backupOpen) {
                 ModalBottomSheet(sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true), onDismissRequest = { backupOpen = false }) {
                     BackupSheet(vm, onDone = { backupOpen = false })
@@ -372,12 +400,17 @@ fun LauncherScreen(vm: LauncherViewModel) {
 @Composable
 fun AppIcon(app: AppEntry, style: IconStyle, size: Dp) {
     if (style == IconStyle.NONE) return
-    Box(Modifier.size(size), contentAlignment = Alignment.Center) {
+    val badge = LocalIconBadge.current
+    val inner = if (badge) size * 0.62f else size
+    Box(
+        Modifier.size(size).then(if (badge) Modifier.background(LocalInk.current.copy(alpha = 0.18f), CircleShape) else Modifier),
+        contentAlignment = Alignment.Center,
+    ) {
         val mono = app.packIcon ?: app.mono
         when {
-            style == IconStyle.COLOR -> Image(app.icon, null, Modifier.size(size))
-            mono != null -> Image(mono, null, Modifier.size(size), colorFilter = ColorFilter.tint(LocalInk.current))
-            else -> Image(app.icon, null, Modifier.size(size), colorFilter = Grayscale)
+            style == IconStyle.COLOR -> Image(app.icon, null, Modifier.size(inner))
+            mono != null -> Image(mono, null, Modifier.size(inner), colorFilter = ColorFilter.tint(LocalInk.current))
+            else -> Image(app.icon, null, Modifier.size(inner), colorFilter = Grayscale)
         }
     }
 }
@@ -600,7 +633,7 @@ private fun FolderPopup(vm: LauncherViewModel, onAppMenu: (AppEntry, String) -> 
                     .onSizeChanged { cardH = it.height }
                     .shadow(8.dp, RoundedCornerShape(24.dp))
                     .clip(RoundedCornerShape(24.dp))
-                    .background(if (ink == Color.White) Color(0xFF222222) else Color(0xFFEDEDED))
+                    .background(if (ink.luminance() >= 0.5f) Color(0xFF222222) else Color(0xFFEDEDED))
                     .pointerInput(folder.id) { detectTapGestures(onLongPress = { onFolderMenu(folder.id) }) }
                     .verticalScroll(rememberScrollState())
                     .padding(vertical = 10.dp),
@@ -1152,7 +1185,7 @@ private fun BackupSheet(vm: LauncherViewModel, onDone: () -> Unit) {
 }
 
 @Composable
-private fun TextDialog(title: String, initial: String, onConfirm: (String) -> Unit, onDone: () -> Unit) {
+fun TextDialog(title: String, initial: String, onConfirm: (String) -> Unit, onDone: () -> Unit) {
     var text by remember { mutableStateOf(TextFieldValue(initial, TextRange(0, initial.length))) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
@@ -1277,13 +1310,6 @@ private fun WidgetSheet(vm: LauncherViewModel, onDone: () -> Unit, onEditFavorit
 }
 
 @Composable
-private fun MenuItem(label: String, onClick: () -> Unit) {
-    TextButton(onClick = onClick, modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
-        Text(label, fontSize = 17.sp, modifier = Modifier.fillMaxWidth())
-    }
-}
-
-@Composable
 private fun RenameDialog(vm: LauncherViewModel, app: AppEntry, onDone: () -> Unit) {
     var text by remember { mutableStateOf(app.label) }
     AlertDialog(
@@ -1297,97 +1323,6 @@ private fun RenameDialog(vm: LauncherViewModel, app: AppEntry, onDone: () -> Uni
     )
 }
 
-@Composable
-private fun SettingsSheet(vm: LauncherViewModel, onEditFavorites: () -> Unit, onEnableEvent: () -> Unit, onBackup: () -> Unit) {
-    val context = LocalContext.current
-    Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 24.dp)) {
-        Text("Réglages", fontSize = 22.sp, fontWeight = FontWeight.Medium, modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
-
-        SettingLabel("Style de l'horloge")
-        ClockStylePicker(vm, Modifier.padding(horizontal = 24.dp))
-
-        SettingLabel("Icônes")
-        Row(Modifier.padding(horizontal = 24.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            IconStyle.entries.forEach { style ->
-                FilterChip(selected = vm.iconStyle == style, onClick = { vm.updateIconStyle(style) }, label = { Text(style.label) })
-            }
-        }
-
-        SettingLabel("Pack d'icônes (style au trait)")
-        Row(
-            Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 24.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            FilterChip(selected = vm.iconPack == null, onClick = { vm.updateIconPack(null) }, label = { Text("Icônes Android") })
-            vm.iconPacks.forEach { pack ->
-                FilterChip(
-                    selected = vm.iconPack == pack.packageName,
-                    onClick = { vm.updateIconPack(pack.packageName) },
-                    label = { Text(pack.label) },
-                )
-            }
-        }
-
-        Spacer(Modifier.height(8.dp))
-        SwitchRow("Prochain événement de l'agenda", vm.showEvent && vm.hasCalendarPermission()) { on ->
-            if (on) onEnableEvent() else vm.updateShowEvent(false)
-        }
-        SwitchRow("Musique en cours", vm.showMedia) { vm.updateShowMedia(it) }
-        if (vm.showMedia && !vm.mediaAccess) {
-            MenuItem("Autoriser l'accès aux notifications (pour la musique)") { context.startActivity(notificationAccessIntent(context)) }
-        }
-        SwitchRow("Batterie", vm.showBattery) { vm.updateShowBattery(it) }
-        SwitchRow("Suggérer des applis souvent utilisées", vm.suggestUsed) { vm.updateSuggestUsed(it) }
-        SwitchRow("Trier chaque lettre par utilisation", vm.sortByUsage) { vm.updateSortByUsage(it) }
-        if ((vm.suggestUsed || vm.sortByUsage) && !vm.usageAccess) {
-            MenuItem("Autoriser l'accès aux données d'utilisation") { context.startActivity(vm.usageAccessIntent()) }
-        }
-
-        HorizontalDivider(Modifier.padding(vertical = 8.dp))
-        MenuItem("Modifier les favoris", onEditFavorites)
-        MenuItem("Applis de musique (casque ou enceintes)") { onEditFavorites(); vm.editingFavorites = false; vm.editingMusic = true }
-        MenuItem("Changer le fond d'écran") {
-            context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        }
-        MenuItem("Sauvegarder & restaurer", onBackup)
-        MenuItem("Choisir l'écran d'accueil par défaut") {
-            context.startActivity(Intent(Settings.ACTION_HOME_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        }
-
-        if (vm.hiddenApps.isNotEmpty()) {
-            HorizontalDivider(Modifier.padding(vertical = 8.dp))
-            SettingLabel("Applis masquées")
-            vm.hiddenApps.forEach { app ->
-                Row(Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(app.label, fontSize = 17.sp, modifier = Modifier.weight(1f))
-                    TextButton(onClick = { vm.setHidden(app, false) }) { Text("Afficher") }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SettingLabel(text: String) {
-    Text(
-        text,
-        fontSize = 14.sp,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 12.dp, bottom = 4.dp),
-    )
-}
-
-@Composable
-private fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().clickable { onChange(!checked) }.padding(start = 20.dp, end = 24.dp, top = 8.dp, bottom = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(label, fontSize = 17.sp, modifier = Modifier.weight(1f).padding(end = 12.dp))
-        Switch(checked = checked, onCheckedChange = onChange)
-    }
-}
-
 @SuppressLint("WrongConstant")
 fun expandNotifications(context: Context) {
     val statusBar = context.getSystemService("statusbar")
@@ -1398,29 +1333,10 @@ fun expandNotifications(context: Context) {
 fun ClockStylePicker(vm: LauncherViewModel, modifier: Modifier = Modifier) {
     Row(modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         ClockStyle.entries.forEach { style ->
-            val family = remember(style) {
-                when (style) {
-                    ClockStyle.RELIEF -> BebasNeue
-                    ClockStyle.BOLD -> BigShoulders
-                    ClockStyle.THIN -> null
-                    else -> FontFamily(Font(style.font!!))
-                }
-            }
             FilterChip(
                 selected = vm.clockStyle == style,
                 onClick = { vm.updateClockStyle(style) },
-                label = {
-                    Text(
-                        style.label,
-                        fontFamily = family,
-                        fontWeight = when (style) {
-                            ClockStyle.THIN -> FontWeight.ExtraLight
-                            ClockStyle.BOLD -> FontWeight.Black
-                            else -> null
-                        },
-                        fontSize = 18.sp,
-                    )
-                },
+                label = { Text(style.label, fontFamily = clockFamily(style), fontWeight = clockWeight(style), fontSize = 18.sp) },
             )
         }
     }
