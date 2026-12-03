@@ -1,3 +1,5 @@
+@file:OptIn(ExperimentalFoundationApi::class)
+
 package com.perso.launcher
 
 import android.content.BroadcastReceiver
@@ -10,6 +12,16 @@ import android.provider.Settings
 import android.text.format.DateFormat
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.ui.unit.Dp
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.basicMarquee
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.expandHorizontally
+import kotlin.math.sign
+import kotlin.math.abs
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.Spring
@@ -54,6 +66,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -93,6 +106,10 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -124,7 +141,7 @@ private class ActionSectionRow(override val key: String, val label: String, val 
 private class Section(val key: String, val title: String, val rows: List<SectionRow>)
 
 @Composable
-fun Home(vm: LauncherViewModel, onAppMenu: (AppEntry) -> Unit, onFolderMenu: (String) -> Unit, onSettings: () -> Unit) {
+fun Home(vm: LauncherViewModel, onAppMenu: (AppEntry) -> Unit, onFolderMenu: (String) -> Unit, onSettings: () -> Unit, onWidgetMenu: () -> Unit) {
     val context = LocalContext.current
     val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current
@@ -165,23 +182,24 @@ fun Home(vm: LauncherViewModel, onAppMenu: (AppEntry) -> Unit, onFolderMenu: (St
         Box(
             Modifier
                 .fillMaxSize()
-                .padding(end = RailTouchWidth + RailEdgeGap)
                 .alpha(homeAlpha)
-                .pointerInput(letter == null) {
-                    if (letter == null) detectTapGestures(onLongPress = { onSettings() })
+                .pointerInput(letter == null, vm.movingWidget) {
+                    if (vm.movingWidget) detectTapGestures { vm.finishMovingWidget() }
+                    else if (letter == null) detectTapGestures(onLongPress = { onSettings() })
                 }
-                .pointerInput(Unit) {
+                .pointerInput(vm.movingWidget) {
+                    if (vm.movingWidget) return@pointerInput
                     var total = 0f
                     detectVerticalDragGestures(
                         onDragStart = { total = 0f },
                         onDragEnd = {
-                            if (total < -swipeThreshold) vm.openDrawer(focusSearch = false)
+                            if (total < -swipeThreshold) vm.openDrawer(focusSearch = true)
                             else if (total > swipeThreshold) expandNotifications(context)
                         },
                     ) { _, dy -> total += dy }
                 },
         ) {
-            if (homeAlpha > 0f) HomeContent(vm, onAppMenu, onFolderMenu)
+            if (homeAlpha > 0f) HomeContent(vm, onAppMenu, onFolderMenu, onWidgetMenu)
         }
 
         var shownLetter by remember { mutableStateOf(letter) }
@@ -368,35 +386,29 @@ private fun SectionList(
 }
 
 @Composable
-private fun HomeContent(vm: LauncherViewModel, onAppMenu: (AppEntry) -> Unit, onFolderMenu: (String) -> Unit) {
+private fun HomeContent(vm: LauncherViewModel, onAppMenu: (AppEntry) -> Unit, onFolderMenu: (String) -> Unit, onWidgetMenu: () -> Unit) {
     Column(
         Modifier
             .fillMaxSize()
             .statusBarsPadding()
             .navigationBarsPadding()
-            .padding(top = 28.dp),
+            .padding(top = if (vm.mediaPlacement == MediaPlacement.BESIDE) 0.dp else 8.dp),
     ) {
-        Clock(vm)
-        InfoLine(vm)
-        vm.event?.let { EventLine(vm, it) }
-        if (vm.showMedia) {
-            val media = vm.media
-            when {
-                !vm.mediaAccess -> MediaAccessHint()
-                media != null -> MediaCard(vm, media)
-            }
-        }
-        if (vm.audioOutputConnected && vm.musicApps.isNotEmpty()) {
+        Spacer(Modifier.height(vm.widgetOffset.dp))
+        Widget(vm, onWidgetMenu)
+        Column(Modifier.padding(end = RailTouchWidth + RailEdgeGap)) {
+        if (vm.movingWidget) MoveBar(vm)
+        if (vm.shownMusicApps.isNotEmpty()) {
             Row(Modifier.padding(start = 28.dp, top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Glyph(Modifier.size(14.dp)) { drawHeadphones(it) }
                 Text("  Applis de musique", color = LocalInk.current.copy(alpha = 0.6f), fontSize = 13.sp)
             }
-            vm.musicApps.forEach { app ->
+            vm.shownMusicApps.forEach { app ->
                 AppRow(app, vm.iconStyle, big = true, onClick = { vm.launch(app) }, onLongClick = { onAppMenu(app) })
             }
         }
-        Spacer(Modifier.height(12.dp))
-        if (vm.favoriteItems.isEmpty()) {
+        Spacer(Modifier.height(20.dp))
+        if (vm.favoriteItems.isEmpty() && vm.shownMusicApps.isEmpty()) {
             Text(
                 "Glisse sur les lettres à droite pour tes applis.\nAppui long sur l'écran pour les réglages et les favoris.",
                 color = LocalInk.current.copy(alpha = 0.7f),
@@ -404,18 +416,115 @@ private fun HomeContent(vm: LauncherViewModel, onAppMenu: (AppEntry) -> Unit, on
                 modifier = Modifier.padding(horizontal = 28.dp),
             )
         }
-        vm.favoriteItems.forEach { item ->
+        vm.homeFavorites.forEach { item ->
             when (item) {
                 is AppItem -> AppRow(item.app, vm.iconStyle, big = true, onClick = { vm.launch(item.app) }, onLongClick = { onAppMenu(item.app) })
                 is FolderItem -> FolderRow(vm, item.folder, big = true, onLongClick = { onFolderMenu(item.folder.id) })
             }
         }
+        vm.homeSuggestion?.let { app ->
+            AppRow(app, vm.iconStyle, big = true, onClick = { vm.launch(app) }, onLongClick = { onAppMenu(app) })
+        }
+        }
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun Clock(vm: LauncherViewModel) {
+private fun Widget(vm: LauncherViewModel, onWidgetMenu: () -> Unit) {
+    val media = vm.media.takeIf { vm.showMedia && vm.mediaAccess }
+    val mediaShown = media != null && !vm.mediaDismissed
+    val density = LocalDensity.current
+    val drag = Modifier.pointerInput(vm.movingWidget) {
+        if (vm.movingWidget) detectVerticalDragGestures { change, dy ->
+            change.consume()
+            vm.moveWidget((vm.widgetOffset + dy / density.density).coerceIn(0f, MaxWidgetOffset))
+        }
+    }
+    Column(drag) {
+        if (vm.mediaPlacement == MediaPlacement.BESIDE) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally),
+            ) {
+                Column(Modifier.weight(1f, fill = false), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Clock(vm, onWidgetMenu, scale = if (mediaShown) 0.8f else 1f, trim = true)
+                    InfoLine(vm, onWidgetMenu)
+                    vm.event?.let { EventLine(vm, it, onWidgetMenu) }
+                }
+                MediaSlot(vm, media, horizontal = true) { CompactMediaCard(vm, it, onWidgetMenu) }
+            }
+        } else {
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = RailTouchWidth + RailEdgeGap),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Clock(vm, onWidgetMenu, scale = 1f, trim = false)
+                InfoLine(vm, onWidgetMenu)
+                vm.event?.let { EventLine(vm, it, onWidgetMenu) }
+                MediaSlot(vm, media, horizontal = false) { MediaCard(vm, it, onWidgetMenu) }
+            }
+        }
+        if (vm.showMedia && !vm.mediaAccess) MediaAccessHint()
+    }
+}
+
+private const val MaxWidgetOffset = 320f
+
+private val TrimmedLine = androidx.compose.ui.text.TextStyle(
+    lineHeightStyle = androidx.compose.ui.text.style.LineHeightStyle(
+        androidx.compose.ui.text.style.LineHeightStyle.Alignment.Center,
+        androidx.compose.ui.text.style.LineHeightStyle.Trim.Both,
+    ),
+)
+
+@Composable
+private fun MoveBar(vm: LauncherViewModel) {
+    val ink = LocalInk.current
+    val density = LocalDensity.current
+    BackHandler { vm.finishMovingWidget() }
+    Box(Modifier.fillMaxWidth().height(48.dp), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(2.dp).background(ink.copy(alpha = 0.2f)))
+        Row(horizontalArrangement = Arrangement.spacedBy(48.dp)) {
+            Box(
+                Modifier.size(40.dp).shadow(4.dp, CircleShape).background(paperColor(), CircleShape).clickable { vm.moveWidget(0f) },
+                contentAlignment = Alignment.Center,
+            ) { Glyph(Modifier.size(18.dp)) { drawReset(it) } }
+            Box(
+                Modifier
+                    .size(40.dp)
+                    .shadow(4.dp, CircleShape)
+                    .background(paperColor(), CircleShape)
+                    .pointerInput(Unit) {
+                        detectVerticalDragGestures { change, dy ->
+                            change.consume()
+                            vm.moveWidget((vm.widgetOffset + dy / density.density).coerceIn(0f, MaxWidgetOffset))
+                        }
+                    },
+                contentAlignment = Alignment.Center,
+            ) { Glyph(Modifier.size(18.dp)) { drawUpDown(it) } }
+            Box(
+                Modifier.size(40.dp).shadow(4.dp, CircleShape).background(paperColor(), CircleShape).clickable { vm.finishMovingWidget() },
+                contentAlignment = Alignment.Center,
+            ) { Glyph(Modifier.size(18.dp)) { drawCheck(it) } }
+        }
+    }
+}
+
+@Composable
+private fun MediaSlot(vm: LauncherViewModel, media: MediaInfo?, horizontal: Boolean, card: @Composable (MediaInfo) -> Unit) {
+    var last by remember { mutableStateOf(media) }
+    if (media != null) last = media
+    AnimatedVisibility(
+        visible = media != null && !vm.mediaDismissed,
+        enter = fadeIn(tween(250)) + if (horizontal) expandHorizontally(tween(250)) else expandVertically(tween(250)),
+        exit = fadeOut(tween(150)) + if (horizontal) shrinkHorizontally(tween(200)) else shrinkVertically(tween(200)),
+    ) {
+        last?.let { m -> SwipeToDismiss(onDismiss = vm::dismissMedia) { card(m) } }
+    }
+}
+
+@Composable
+private fun Clock(vm: LauncherViewModel, onWidgetMenu: () -> Unit, scale: Float, trim: Boolean) {
     val context = LocalContext.current
     val ink = LocalInk.current
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
@@ -428,29 +537,55 @@ private fun Clock(vm: LauncherViewModel) {
     }
     val pattern = if (DateFormat.is24HourFormat(context)) "HH:mm" else "h:mm"
     val time = SimpleDateFormat(pattern, Locale.getDefault()).format(Date(now))
-    val openAlarms = Modifier.clickable {
-        context.startActivity(Intent(AlarmClock.ACTION_SHOW_ALARMS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-    }
-    val modifier = openAlarms.padding(horizontal = 28.dp)
+    val modifier = Modifier
+        .combinedClickable(
+            onClick = { context.startActivity(Intent(AlarmClock.ACTION_SHOW_ALARMS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) },
+            onLongClick = onWidgetMenu,
+        )
     when (vm.clockStyle) {
         ClockStyle.RELIEF -> Text(
             time.replace(":", ""),
             fontFamily = BebasNeue,
-            fontSize = 104.sp,
-            lineHeight = 96.sp,
-            style = androidx.compose.ui.text.TextStyle(
+            fontSize = 104.sp * scale,
+            lineHeight = 96.sp * scale,
+            softWrap = false,
+            style = (if (trim) TrimmedLine else androidx.compose.ui.text.TextStyle.Default).copy(
                 brush = Brush.linearGradient(listOf(ink.copy(alpha = 0.25f), ink.copy(alpha = 0.75f), ink.copy(alpha = 0.35f))),
                 shadow = androidx.compose.ui.graphics.Shadow(ink.copy(alpha = 0.35f), Offset(6f, 6f), 10f),
             ),
             modifier = modifier,
         )
-        ClockStyle.BOLD -> Text(time, color = ink, fontFamily = BigShoulders, fontWeight = FontWeight.Black, fontSize = 84.sp, lineHeight = 84.sp, modifier = modifier)
-        ClockStyle.THIN -> Text(time, color = ink, fontWeight = FontWeight.ExtraLight, fontSize = 66.sp, modifier = modifier)
+        ClockStyle.BOLD -> Text(time, color = ink, fontFamily = BigShoulders, fontWeight = FontWeight.Black, fontSize = 84.sp * scale, lineHeight = 84.sp * scale, softWrap = false, style = if (trim) TrimmedLine else androidx.compose.ui.text.TextStyle.Default, modifier = modifier)
+        ClockStyle.THIN -> Text(
+            time,
+            color = ink,
+            fontWeight = FontWeight.ExtraLight,
+            fontSize = 66.sp * scale,
+            softWrap = false,
+            style = if (trim) TrimmedLine.copy(lineHeight = 66.sp * scale) else androidx.compose.ui.text.TextStyle.Default,
+            modifier = modifier,
+        )
+        else -> FittedClock(time, vm.clockStyle, scale, trim, modifier)
     }
 }
 
 @Composable
-private fun InfoLine(vm: LauncherViewModel) {
+private fun FittedClock(time: String, style: ClockStyle, scale: Float, trim: Boolean, modifier: Modifier) {
+    val ink = LocalInk.current
+    val family = remember(style) { FontFamily(Font(style.font!!)) }
+    val measurer = rememberTextMeasurer()
+    BoxWithConstraints(modifier) {
+        val wanted = style.size.sp * scale
+        val base = (if (trim) TrimmedLine else androidx.compose.ui.text.TextStyle.Default)
+            .copy(fontFamily = family, fontSize = wanted, lineHeight = wanted)
+        val width = measurer.measure(time, base, softWrap = false).size.width
+        val fit = if (width > constraints.maxWidth) wanted * (constraints.maxWidth.toFloat() / width) else wanted
+        Text(time, color = ink, softWrap = false, maxLines = 1, style = base.copy(fontSize = fit, lineHeight = fit))
+    }
+}
+
+@Composable
+private fun InfoLine(vm: LauncherViewModel, onWidgetMenu: () -> Unit) {
     val context = LocalContext.current
     val ink = LocalInk.current
     val battery = rememberBattery()
@@ -463,39 +598,41 @@ private fun InfoLine(vm: LauncherViewModel) {
     }
     Row(
         Modifier
-            .padding(horizontal = 28.dp, vertical = 2.dp)
-            .clickable {
-                context.startActivity(
-                    Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_CALENDAR).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                )
-            },
+            .padding(top = 6.dp, bottom = 4.dp)
+            .combinedClickable(
+                onClick = {
+                    context.startActivity(
+                        Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_CALENDAR).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    )
+                },
+                onLongClick = onWidgetMenu,
+            ),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(SimpleDateFormat("EEE d MMM", Locale.getDefault()).format(Date(now)), color = ink, fontSize = 15.sp)
+        Text(SimpleDateFormat("EEE d MMM", Locale.getDefault()).format(Date(now)), color = ink, fontSize = 15.sp, softWrap = false)
         if (vm.showBattery && battery != null) {
             Spacer(Modifier.width(10.dp))
             if (battery.second) Glyph(Modifier.size(12.dp)) { drawBolt(it) }
-            Text(" ${battery.first}%", color = ink, fontSize = 15.sp)
+            Text(" ${battery.first}%", color = ink, fontSize = 15.sp, softWrap = false)
         }
     }
 }
 
 @Composable
-private fun EventLine(vm: LauncherViewModel, e: EventInfo) {
+private fun EventLine(vm: LauncherViewModel, e: EventInfo, onWidgetMenu: () -> Unit) {
     val ink = LocalInk.current
     val fmt = SimpleDateFormat("HH:mm", Locale.getDefault())
-    val time = if (e.allDay) "Toute la journée" else "${fmt.format(Date(e.begin))}–${fmt.format(Date(e.end))}"
-    Row(
+    val time = (if (e.allDay) "Toute la journée" else "${fmt.format(Date(e.begin))}–${fmt.format(Date(e.end))}") +
+        if (e.more > 0) " +${e.more}" else ""
+    Column(
         Modifier
-            .fillMaxWidth()
-            .clickable { vm.openEvent(e) }
-            .padding(horizontal = 28.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
+            .combinedClickable(onClick = { vm.openEvent(e) }, onLongClick = onWidgetMenu)
+            .padding(top = 8.dp, bottom = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Box(Modifier.size(8.dp).background(ink, CircleShape))
-        Spacer(Modifier.width(10.dp))
-        Text(e.title, color = ink, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-        Text(" · $time" + if (e.more > 0) " +${e.more}" else "", color = ink.copy(alpha = 0.7f), fontSize = 14.sp, maxLines = 1)
+        Text(e.title, color = ink, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Spacer(Modifier.height(2.dp))
+        Text(time, color = ink.copy(alpha = 0.7f), fontSize = 14.sp, maxLines = 1, softWrap = false)
     }
 }
 
@@ -522,46 +659,105 @@ fun notificationAccessIntent(context: Context): Intent =
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
 @Composable
-private fun MediaCard(vm: LauncherViewModel, media: MediaInfo) {
+private fun MediaCard(vm: LauncherViewModel, media: MediaInfo, onWidgetMenu: () -> Unit) {
     val ink = LocalInk.current
     Row(
         Modifier
-            .fillMaxWidth()
-            .clickable { vm.openMediaApp() }
-            .padding(horizontal = 28.dp, vertical = 12.dp),
+            .combinedClickable(onClick = vm::openMediaApp, onLongClick = onWidgetMenu)
+            .padding(vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(
-            Modifier
-                .size(84.dp)
-                .shadow(4.dp, RoundedCornerShape(10.dp))
-                .clip(RoundedCornerShape(10.dp))
-                .background(ink.copy(alpha = 0.1f)),
-        ) {
-            media.art?.let { Image(it, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
-        }
-        Column(Modifier.weight(1f).padding(start = 18.dp)) {
-            Text(media.title, color = ink, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        AlbumArt(media, 76.dp)
+        Column(Modifier.widthIn(max = 150.dp).padding(start = 18.dp)) {
+            Text(media.title, color = ink, fontSize = 15.sp, maxLines = 1, modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE))
+            Spacer(Modifier.height(2.dp))
             Text(media.artist, color = ink.copy(alpha = 0.7f), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Spacer(Modifier.height(8.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                MediaButton(Modifier.size(40.dp), vm::mediaPrevious) { drawSkip(it, forward = false) }
-                Spacer(Modifier.width(12.dp))
-                Box(
-                    Modifier
-                        .size(48.dp)
-                        .border(1.5.dp, ink, CircleShape)
-                        .clip(CircleShape)
-                        .clickable { vm.mediaPlayPause() },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Glyph(Modifier.size(18.dp)) { if (media.playing) drawPause(it) else drawPlay(it) }
-                }
-                Spacer(Modifier.width(12.dp))
-                MediaButton(Modifier.size(40.dp), vm::mediaNext) { drawSkip(it, forward = true) }
-            }
+            Spacer(Modifier.height(10.dp))
+            MediaControls(vm, media, play = 42.dp, skip = 36.dp, gap = 12.dp)
         }
     }
+}
+
+@Composable
+private fun CompactMediaCard(vm: LauncherViewModel, media: MediaInfo, onWidgetMenu: () -> Unit) {
+    val ink = LocalInk.current
+    Column(
+        Modifier
+            .width(120.dp)
+            .combinedClickable(onClick = vm::openMediaApp, onLongClick = onWidgetMenu)
+            .padding(top = 14.dp, bottom = 6.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        AlbumArt(media, 100.dp)
+        Spacer(Modifier.height(10.dp))
+        Text(media.title, color = ink, fontSize = 13.sp, maxLines = 1, modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE))
+        Spacer(Modifier.height(6.dp))
+        MediaControls(vm, media, play = 34.dp, skip = 30.dp, gap = 2.dp)
+    }
+}
+
+@Composable
+private fun AlbumArt(media: MediaInfo, size: Dp) {
+    Box(
+        Modifier
+            .size(size)
+            .shadow(4.dp, RoundedCornerShape(10.dp))
+            .clip(RoundedCornerShape(10.dp))
+            .background(LocalInk.current.copy(alpha = 0.1f)),
+    ) {
+        media.art?.let { Image(it, null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize()) }
+    }
+}
+
+@Composable
+private fun MediaControls(vm: LauncherViewModel, media: MediaInfo, play: Dp, skip: Dp, gap: Dp) {
+    val ink = LocalInk.current
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(gap)) {
+        MediaButton(Modifier.size(skip), vm::mediaPrevious) { drawSkip(it, forward = false) }
+        Box(
+            Modifier
+                .size(play)
+                .border(1.5.dp, ink, CircleShape)
+                .clip(CircleShape)
+                .clickable { vm.mediaPlayPause() },
+            contentAlignment = Alignment.Center,
+        ) {
+            Glyph(Modifier.size(play * 0.38f)) { if (media.playing) drawPause(it) else drawPlay(it) }
+        }
+        MediaButton(Modifier.size(skip), vm::mediaNext) { drawSkip(it, forward = true) }
+    }
+}
+
+@Composable
+private fun SwipeToDismiss(onDismiss: () -> Unit, content: @Composable () -> Unit) {
+    val scope = rememberCoroutineScope()
+    val offset = remember { Animatable(0f) }
+    var width by remember { mutableFloatStateOf(1f) }
+    Box(
+        Modifier
+            .onGloballyPositioned { width = it.size.width.toFloat() }
+            .offset { IntOffset(offset.value.roundToInt(), 0) }
+            .alpha(1f - (abs(offset.value) / width).coerceIn(0f, 1f))
+            .pointerInput(Unit) {
+                detectHorizontalDragGestures(
+                    onDragEnd = {
+                        scope.launch {
+                            if (abs(offset.value) > width * 0.3f) {
+                                offset.animateTo(width * sign(offset.value), tween(150))
+                                onDismiss()
+                                offset.snapTo(0f)
+                            } else {
+                                offset.animateTo(0f, spring())
+                            }
+                        }
+                    },
+                    onDragCancel = { scope.launch { offset.animateTo(0f, spring()) } },
+                ) { change, dx ->
+                    change.consume()
+                    scope.launch { offset.snapTo(offset.value + dx) }
+                }
+            },
+    ) { content() }
 }
 
 @Composable
@@ -650,7 +846,7 @@ fun DrawScope.drawRing(color: Color) {
     drawCircle(color, size.minDimension * 0.4f, style = Stroke(width = size.minDimension * 0.045f))
 }
 
-private fun DrawScope.drawStar(color: Color) {
+fun DrawScope.drawStar(color: Color) {
     val path = Path()
     val cx = size.width / 2
     val cy = size.height / 2 + size.height * 0.04f
@@ -685,7 +881,7 @@ private fun DrawScope.drawBolt(color: Color) {
     drawPath(path, color, style = Stroke(width = w * 0.08f))
 }
 
-private fun DrawScope.drawPlay(color: Color) {
+fun DrawScope.drawPlay(color: Color) {
     val w = size.width
     val h = size.height
     val path = Path().apply { moveTo(w * 0.22f, 0f); lineTo(w, h / 2); lineTo(w * 0.22f, h); close() }
@@ -710,4 +906,135 @@ private fun DrawScope.drawSkip(color: Color, forward: Boolean) {
     drawPath(path, color)
     val x = if (forward) w * 0.85f else w * 0.15f
     drawLine(color, Offset(x, h * 0.1f), Offset(x, h * 0.9f), w * 0.12f)
+}
+
+fun DrawScope.drawReset(color: Color) {
+    val w = size.width
+    val stroke = Stroke(width = w * 0.1f, cap = androidx.compose.ui.graphics.StrokeCap.Round)
+    drawArc(color, -60f, 300f, false, Offset(w * 0.12f, w * 0.12f), androidx.compose.ui.geometry.Size(w * 0.76f, w * 0.76f), style = stroke)
+    drawLine(color, Offset(w * 0.69f, w * 0.17f), Offset(w * 0.72f, w * 0.42f), w * 0.1f, androidx.compose.ui.graphics.StrokeCap.Round)
+    drawLine(color, Offset(w * 0.69f, w * 0.17f), Offset(w * 0.45f, w * 0.2f), w * 0.1f, androidx.compose.ui.graphics.StrokeCap.Round)
+}
+
+fun DrawScope.drawUpDown(color: Color) {
+    val w = size.width
+    val stroke = Stroke(width = w * 0.1f, cap = androidx.compose.ui.graphics.StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round)
+    drawPath(Path().apply { moveTo(w * 0.25f, w * 0.38f); lineTo(w * 0.5f, w * 0.12f); lineTo(w * 0.75f, w * 0.38f) }, color, style = stroke)
+    drawPath(Path().apply { moveTo(w * 0.25f, w * 0.62f); lineTo(w * 0.5f, w * 0.88f); lineTo(w * 0.75f, w * 0.62f) }, color, style = stroke)
+}
+
+fun DrawScope.drawCheck(color: Color) {
+    val w = size.width
+    val stroke = Stroke(width = w * 0.1f, cap = androidx.compose.ui.graphics.StrokeCap.Round, join = androidx.compose.ui.graphics.StrokeJoin.Round)
+    drawPath(Path().apply { moveTo(w * 0.15f, w * 0.52f); lineTo(w * 0.4f, w * 0.76f); lineTo(w * 0.86f, w * 0.26f) }, color, style = stroke)
+}
+
+fun DrawScope.drawInfo(color: Color) {
+    val w = size.width
+    drawCircle(color, w * 0.42f, style = Stroke(width = w * 0.08f))
+    drawLine(color, Offset(w / 2, w * 0.45f), Offset(w / 2, w * 0.72f), w * 0.09f, androidx.compose.ui.graphics.StrokeCap.Round)
+    drawCircle(color, w * 0.06f, Offset(w / 2, w * 0.3f))
+}
+
+fun DrawScope.drawHourglass(color: Color) {
+    val w = size.width
+    val stroke = Stroke(width = w * 0.08f, join = androidx.compose.ui.graphics.StrokeJoin.Round)
+    drawPath(Path().apply { moveTo(w * 0.25f, w * 0.1f); lineTo(w * 0.75f, w * 0.1f); lineTo(w * 0.5f, w * 0.5f); close() }, color, style = stroke)
+    drawPath(Path().apply { moveTo(w * 0.25f, w * 0.9f); lineTo(w * 0.75f, w * 0.9f); lineTo(w * 0.5f, w * 0.5f); close() }, color, style = stroke)
+}
+
+fun DrawScope.drawShapes(color: Color) {
+    val w = size.width
+    val stroke = Stroke(width = w * 0.08f, join = androidx.compose.ui.graphics.StrokeJoin.Round)
+    drawPath(Path().apply { moveTo(w * 0.5f, w * 0.08f); lineTo(w * 0.72f, w * 0.44f); lineTo(w * 0.28f, w * 0.44f); close() }, color, style = stroke)
+    drawCircle(color, w * 0.18f, Offset(w * 0.27f, w * 0.72f), style = stroke)
+    drawRect(color, Offset(w * 0.57f, w * 0.56f), androidx.compose.ui.geometry.Size(w * 0.32f, w * 0.32f), style = stroke)
+}
+
+fun DrawScope.drawTrash(color: Color) {
+    val w = size.width
+    val stroke = Stroke(width = w * 0.08f, join = androidx.compose.ui.graphics.StrokeJoin.Round)
+    drawLine(color, Offset(w * 0.12f, w * 0.24f), Offset(w * 0.88f, w * 0.24f), w * 0.08f)
+    drawPath(Path().apply { moveTo(w * 0.38f, w * 0.24f); lineTo(w * 0.38f, w * 0.1f); lineTo(w * 0.62f, w * 0.1f); lineTo(w * 0.62f, w * 0.24f) }, color, style = stroke)
+    drawPath(Path().apply { moveTo(w * 0.22f, w * 0.24f); lineTo(w * 0.28f, w * 0.9f); lineTo(w * 0.72f, w * 0.9f); lineTo(w * 0.78f, w * 0.24f) }, color, style = stroke)
+}
+
+fun DrawScope.drawDots(color: Color) {
+    val w = size.width
+    listOf(0.2f, 0.5f, 0.8f).forEach { drawCircle(color, w * 0.08f, Offset(w / 2, w * it)) }
+}
+
+fun DrawScope.drawPencil(color: Color) {
+    val w = size.width
+    val stroke = Stroke(width = w * 0.08f, join = androidx.compose.ui.graphics.StrokeJoin.Round)
+    drawPath(Path().apply { moveTo(w * 0.12f, w * 0.88f); lineTo(w * 0.16f, w * 0.66f); lineTo(w * 0.68f, w * 0.14f); lineTo(w * 0.86f, w * 0.32f); lineTo(w * 0.34f, w * 0.84f); close() }, color, style = stroke)
+}
+
+fun DrawScope.drawClockFace(color: Color) {
+    val w = size.width
+    drawCircle(color, w * 0.42f, style = Stroke(width = w * 0.08f))
+    drawLine(color, Offset(w / 2, w / 2), Offset(w / 2, w * 0.24f), w * 0.08f, androidx.compose.ui.graphics.StrokeCap.Round)
+    drawLine(color, Offset(w / 2, w / 2), Offset(w * 0.7f, w * 0.6f), w * 0.08f, androidx.compose.ui.graphics.StrokeCap.Round)
+}
+
+fun DrawScope.drawCalendar(color: Color) {
+    val w = size.width
+    val stroke = Stroke(width = w * 0.08f)
+    drawRoundRect(color, Offset(w * 0.12f, w * 0.18f), androidx.compose.ui.geometry.Size(w * 0.76f, w * 0.7f), androidx.compose.ui.geometry.CornerRadius(w * 0.08f), style = stroke)
+    drawLine(color, Offset(w * 0.12f, w * 0.38f), Offset(w * 0.88f, w * 0.38f), w * 0.08f)
+    drawLine(color, Offset(w * 0.32f, w * 0.08f), Offset(w * 0.32f, w * 0.26f), w * 0.08f)
+    drawLine(color, Offset(w * 0.68f, w * 0.08f), Offset(w * 0.68f, w * 0.26f), w * 0.08f)
+}
+
+fun DrawScope.drawBattery(color: Color) {
+    val w = size.width
+    drawRoundRect(color, Offset(w * 0.08f, w * 0.3f), androidx.compose.ui.geometry.Size(w * 0.76f, w * 0.4f), androidx.compose.ui.geometry.CornerRadius(w * 0.08f), style = Stroke(width = w * 0.08f))
+    drawRect(color, Offset(w * 0.86f, w * 0.42f), androidx.compose.ui.geometry.Size(w * 0.08f, w * 0.16f))
+    drawRect(color, Offset(w * 0.18f, w * 0.4f), androidx.compose.ui.geometry.Size(w * 0.4f, w * 0.2f))
+}
+
+fun DrawScope.drawGear(color: Color) {
+    val w = size.width
+    val c = Offset(w / 2, w / 2)
+    drawCircle(color, w * 0.28f, c, style = Stroke(width = w * 0.08f))
+    drawCircle(color, w * 0.1f, c, style = Stroke(width = w * 0.08f))
+    for (i in 0 until 8) {
+        val a = Math.toRadians(i * 45.0)
+        val dx = kotlin.math.cos(a).toFloat()
+        val dy = kotlin.math.sin(a).toFloat()
+        drawLine(color, Offset(c.x + dx * w * 0.3f, c.y + dy * w * 0.3f), Offset(c.x + dx * w * 0.44f, c.y + dy * w * 0.44f), w * 0.1f)
+    }
+}
+
+fun DrawScope.drawFile(color: Color) {
+    val w = size.width
+    val stroke = Stroke(width = w * 0.08f, join = androidx.compose.ui.graphics.StrokeJoin.Round)
+    drawPath(Path().apply { moveTo(w * 0.2f, w * 0.08f); lineTo(w * 0.58f, w * 0.08f); lineTo(w * 0.8f, w * 0.3f); lineTo(w * 0.8f, w * 0.92f); lineTo(w * 0.2f, w * 0.92f); close() }, color, style = stroke)
+    drawPath(Path().apply { moveTo(w * 0.58f, w * 0.08f); lineTo(w * 0.58f, w * 0.3f); lineTo(w * 0.8f, w * 0.3f) }, color, style = stroke)
+}
+
+fun DrawScope.drawShare(color: Color) {
+    val w = size.width
+    val a = Offset(w * 0.72f, w * 0.2f)
+    val b = Offset(w * 0.25f, w * 0.5f)
+    val c = Offset(w * 0.72f, w * 0.8f)
+    drawLine(color, a, b, w * 0.07f)
+    drawLine(color, b, c, w * 0.07f)
+    listOf(a, b, c).forEach { drawCircle(color, w * 0.13f, it, style = Stroke(width = w * 0.07f)) }
+}
+
+fun DrawScope.drawSwap(color: Color) {
+    val w = size.width
+    val cap = androidx.compose.ui.graphics.StrokeCap.Round
+    drawLine(color, Offset(w * 0.15f, w * 0.35f), Offset(w * 0.85f, w * 0.35f), w * 0.08f, cap)
+    drawLine(color, Offset(w * 0.85f, w * 0.35f), Offset(w * 0.65f, w * 0.17f), w * 0.08f, cap)
+    drawLine(color, Offset(w * 0.15f, w * 0.65f), Offset(w * 0.85f, w * 0.65f), w * 0.08f, cap)
+    drawLine(color, Offset(w * 0.15f, w * 0.65f), Offset(w * 0.35f, w * 0.83f), w * 0.08f, cap)
+}
+
+fun DrawScope.drawCross(color: Color) {
+    val w = size.width
+    val cap = androidx.compose.ui.graphics.StrokeCap.Round
+    drawLine(color, Offset(w * 0.22f, w * 0.22f), Offset(w * 0.78f, w * 0.78f), w * 0.08f, cap)
+    drawLine(color, Offset(w * 0.78f, w * 0.22f), Offset(w * 0.22f, w * 0.78f), w * 0.08f, cap)
 }

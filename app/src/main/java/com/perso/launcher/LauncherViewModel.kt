@@ -5,13 +5,26 @@ import android.app.Application
 import android.app.WallpaperColors
 import android.app.WallpaperManager
 import android.content.ComponentName
+import android.content.ContentValues
+import android.provider.MediaStore
+import org.json.JSONException
+import org.json.JSONObject
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import android.app.AppOpsManager
+import android.app.usage.UsageEvents
+import android.app.usage.UsageStatsManager
+import android.os.Process
 import android.content.ContentUris
 import android.content.Intent
 import android.content.pm.LauncherApps
 import android.content.pm.PackageManager
 import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.Paint
 import android.graphics.drawable.AdaptiveIconDrawable
+import android.graphics.drawable.Drawable
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
@@ -25,6 +38,7 @@ import android.os.Looper
 import android.os.UserHandle
 import android.os.UserManager
 import android.provider.CalendarContract
+import android.provider.Settings
 import android.util.Xml
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -79,6 +93,24 @@ data class OpenFolder(val id: String, val anchor: Rect)
 
 data class IconPack(val packageName: String, val label: String)
 
+private const val MONO_FILL = 0.82f
+private const val BACKUP_FORMAT = "yoo-launcher-backup"
+private const val CONTEXT_MIN_OPENS = 6
+private const val CONTEXT_MIN_SHARE = 0.3f
+private const val USAGE_WINDOW_MS = 14L * 24 * 60 * 60 * 1000
+private const val USAGE_REFRESH_MS = 10L * 60 * 1000
+
+class Backup(val name: String, val uri: Uri)
+
+class PendingRestore(
+    val prefs: JSONObject,
+    val created: String,
+    val favorites: Int,
+    val folders: Int,
+    val renamed: Int,
+    val hidden: Int,
+)
+
 data class MediaInfo(val title: String, val artist: String, val art: ImageBitmap?, val playing: Boolean)
 
 data class EventInfo(val id: Long, val title: String, val begin: Long, val end: Long, val allDay: Boolean, val more: Int)
@@ -116,6 +148,17 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     var showEvent by mutableStateOf(prefs.showEvent); private set
     var showMedia by mutableStateOf(prefs.showMedia); private set
     var showBattery by mutableStateOf(prefs.showBattery); private set
+    var mediaPlacement by mutableStateOf(prefs.mediaPlacement); private set
+    var widgetOffset by mutableStateOf(prefs.widgetOffset); private set
+    var movingWidget by mutableStateOf(false); private set
+    private var searchLaunches by mutableStateOf(prefs.searchLaunches)
+    var suggestUsed by mutableStateOf(prefs.suggestUsed); private set
+    var sortByUsage by mutableStateOf(prefs.sortByUsage); private set
+    private var noSuggest by mutableStateOf(prefs.noSuggest)
+    var usageAccess by mutableStateOf(false); private set
+    private var usage by mutableStateOf<Map<String, IntArray>>(emptyMap())
+    private var hour by mutableStateOf(Calendar.getInstance().get(Calendar.HOUR_OF_DAY))
+    private var usageLoadedAt = 0L
     var darkText by mutableStateOf(prefersDarkText(wallpaperManager.getWallpaperColors(WallpaperManager.FLAG_SYSTEM))); private set
 
     var drawerOpen by mutableStateOf(false); private set
@@ -125,6 +168,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     var query by mutableStateOf("")
 
     var media by mutableStateOf<MediaInfo?>(null); private set
+    var mediaDismissed by mutableStateOf(false); private set
     var mediaAccess by mutableStateOf(false); private set
     var event by mutableStateOf<EventInfo?>(null); private set
 
@@ -137,13 +181,50 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
 
     val recentApps by derivedStateOf { drawerApps.sortedByDescending { it.installed }.take(3) }
 
+    val suggestions by derivedStateOf {
+        val frequent = searchLaunches.entries.sortedByDescending { it.value }
+            .mapNotNull { byKey[it.key] }.filter { it.key !in hidden }.take(3)
+        frequent.map { it to "Fréquemment recherchée" } +
+            recentApps.filter { it !in frequent }.take(2).map { it to "Récemment installée" }
+    }
+
     val hiddenApps by derivedStateOf { named.filter { it.key in hidden } }
 
+    private val homeApps = app.packageManager
+        .queryIntentActivities(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), 0)
+        .map { it.activityInfo.packageName }
+        .toSet()
+
+    private fun opens(app: AppEntry) = usage[app.component.packageName]?.sum() ?: 0
+
+    private fun opensAround(app: AppEntry, hour: Int): Int {
+        val byHour = usage[app.component.packageName] ?: return 0
+        return byHour[(hour + 23) % 24] + byHour[hour] + byHour[(hour + 1) % 24]
+    }
+
     val sections by derivedStateOf {
-        drawerApps.groupBy { sectionOf(it.label) }.toSortedMap(compareBy { if (it == "#") "" else it })
+        val apps = if (sortByUsage) drawerApps.sortedByDescending(::opens) else drawerApps
+        apps.groupBy { sectionOf(it.label) }.toSortedMap(compareBy { if (it == "#") "" else it })
     }
 
     private val byKey by derivedStateOf { named.associateBy { it.key } }
+
+    val shownMusicApps by derivedStateOf { if (audioOutputConnected) musicApps else emptyList() }
+
+    /** Une seule appli, et seulement si tu l'ouvres surtout à cette heure-ci de la journée. */
+    val homeSuggestion by derivedStateOf {
+        if (!suggestUsed) return@derivedStateOf null
+        val music = shownMusicApps.map { it.key }.toSet()
+        drawerApps
+            .filter { it.key !in favoriteKeys && it.key !in music && it.key !in noSuggest && it.component.packageName !in homeApps }
+            .filter { opensAround(it, hour) >= CONTEXT_MIN_OPENS && opensAround(it, hour) >= opens(it) * CONTEXT_MIN_SHARE }
+            .maxByOrNull { opensAround(it, hour) }
+    }
+
+    val homeFavorites by derivedStateOf {
+        val music = shownMusicApps.map { it.key }.toSet()
+        favoriteItems.filter { it !is AppItem || it.app.key !in music }
+    }
 
     fun folderApps(folder: Folder): List<AppEntry> = folder.apps.mapNotNull { byKey[it] }
 
@@ -209,6 +290,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun onResume() {
+        refreshUsage()
         refreshMediaAccess()
         refreshEvent()
     }
@@ -270,17 +352,99 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
                     component = info.componentName,
                     user = info.user,
                     icon = info.getBadgedIcon(0).toBitmap(iconPx, iconPx).asImageBitmap(),
-                    mono = (info.getIcon(0) as? AdaptiveIconDrawable)?.monochrome?.takeIf { pack == null }?.let { layer ->
-                        val bitmap = Bitmap.createBitmap(iconPx, iconPx, Bitmap.Config.ARGB_8888)
-                        val inset = iconPx / 4
-                        layer.setBounds(-inset, -inset, iconPx + inset, iconPx + inset)
-                        layer.draw(Canvas(bitmap))
-                        bitmap.asImageBitmap()
-                    },
+                    mono = (info.getIcon(0) as? AdaptiveIconDrawable)?.monochrome?.takeIf { pack == null }?.let(::renderMono),
                     packIcon = packIcons["ComponentInfo{${info.componentName.flattenToString()}}"],
                     installed = info.firstInstallTime,
                 )
             }
+    }
+
+    /** Recadre le dessin sur ses pixels visibles pour que toutes les icônes au trait aient la même taille. */
+    private fun renderMono(layer: Drawable): ImageBitmap {
+        val big = iconPx * 2
+        val full = Bitmap.createBitmap(big, big, Bitmap.Config.ARGB_8888)
+        layer.setBounds(0, 0, big, big)
+        layer.draw(Canvas(full))
+        val pixels = IntArray(big * big)
+        full.getPixels(pixels, 0, big, 0, 0, big, big)
+        var left = big; var top = big; var right = -1; var bottom = -1
+        for (y in 0 until big) for (x in 0 until big) {
+            if (pixels[y * big + x] ushr 24 > 24) {
+                if (x < left) left = x
+                if (x > right) right = x
+                if (y < top) top = y
+                if (y > bottom) bottom = y
+            }
+        }
+        val out = Bitmap.createBitmap(iconPx, iconPx, Bitmap.Config.ARGB_8888)
+        if (right < 0) return out.asImageBitmap()
+        val side = (maxOf(right - left, bottom - top) / MONO_FILL).toInt()
+        val cx = (left + right) / 2
+        val cy = (top + bottom) / 2
+        val src = android.graphics.Rect(cx - side / 2, cy - side / 2, cx + side / 2, cy + side / 2)
+        Canvas(out).drawBitmap(full, src, android.graphics.Rect(0, 0, iconPx, iconPx), Paint(Paint.FILTER_BITMAP_FLAG))
+        return out.asImageBitmap()
+    }
+
+    fun createBackup(): Backup {
+        val now = Date()
+        val name = "YooLauncherBackup-" + SimpleDateFormat("yyyy-MM-dd-HHmmss", Locale.ROOT).format(now) + ".json"
+        val json = JSONObject()
+            .put("format", BACKUP_FORMAT)
+            .put("version", 1)
+            .put("created", SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.ROOT).format(now))
+            .put("prefs", prefs.export())
+        val resolver = getApplication<Application>().contentResolver
+        val values = ContentValues().apply {
+            put(MediaStore.Downloads.DISPLAY_NAME, name)
+            put(MediaStore.Downloads.MIME_TYPE, "application/json")
+        }
+        val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)!!
+        resolver.openOutputStream(uri)!!.use { it.write(json.toString(2).toByteArray()) }
+        return Backup(name, uri)
+    }
+
+    /** Lit un fichier choisi par l'utilisateur ; null s'il ne s'agit pas d'une sauvegarde Yoo Launcher. */
+    fun readBackup(uri: Uri): PendingRestore? {
+        val text = getApplication<Application>().contentResolver.openInputStream(uri)!!.use { it.readBytes().decodeToString() }
+        return try {
+            val json = JSONObject(text)
+            if (json.optString("format") != BACKUP_FORMAT) return null
+            val values = json.getJSONObject("prefs")
+            fun lines(key: String) = values.optJSONObject(key)?.getString("value")?.split('\n')?.count { it.isNotEmpty() } ?: 0
+            PendingRestore(
+                prefs = values,
+                created = json.getString("created"),
+                favorites = lines("favorites"),
+                folders = lines("folders"),
+                renamed = lines("labels"),
+                hidden = values.optJSONObject("hidden")?.getJSONArray("value")?.length() ?: 0,
+            )
+        } catch (e: JSONException) {
+            null
+        }
+    }
+
+    fun restore(backup: PendingRestore) {
+        prefs.import(backup.prefs)
+        favoriteKeys = prefs.favorites
+        folders = prefs.folders
+        hidden = prefs.hidden
+        labels = prefs.labels
+        iconStyle = prefs.iconStyle
+        iconPack = prefs.iconPack
+        clockStyle = prefs.clockStyle
+        showEvent = prefs.showEvent
+        showMedia = prefs.showMedia
+        showBattery = prefs.showBattery
+        mediaPlacement = prefs.mediaPlacement
+        widgetOffset = prefs.widgetOffset
+        searchLaunches = prefs.searchLaunches
+        musicKeys = prefs.musicApps
+        suggestUsed = prefs.suggestUsed
+        sortByUsage = prefs.sortByUsage
+        noSuggest = prefs.noSuggest
+        reload()
     }
 
     fun openDrawer(focusSearch: Boolean) {
@@ -302,6 +466,33 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         editingMusic = false
         editingFavorites = false
         pinnedLetter = null
+        finishMovingWidget()
+    }
+
+    fun launchFromSearch(app: AppEntry) {
+        searchLaunches = searchLaunches + (app.key to (searchLaunches[app.key] ?: 0) + 1)
+        prefs.searchLaunches = searchLaunches
+        launch(app)
+    }
+
+    fun openUsage(app: AppEntry) {
+        getApplication<Application>().startActivity(
+            Intent(Settings.ACTION_APP_USAGE_SETTINGS)
+                .putExtra(Intent.EXTRA_PACKAGE_NAME, app.component.packageName)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        )
+    }
+
+    fun updateMediaPlacement(v: MediaPlacement) { mediaPlacement = v; prefs.mediaPlacement = v }
+
+    fun startMovingWidget() { movingWidget = true }
+
+    fun moveWidget(v: Float) { widgetOffset = v }
+
+    fun finishMovingWidget() {
+        if (!movingWidget) return
+        movingWidget = false
+        prefs.widgetOffset = widgetOffset
     }
 
     fun launch(app: AppEntry) {
@@ -470,6 +661,56 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     fun updateShowMedia(v: Boolean) { showMedia = v; prefs.showMedia = v }
     fun updateShowBattery(v: Boolean) { showBattery = v; prefs.showBattery = v }
 
+    fun updateSuggestUsed(v: Boolean) { suggestUsed = v; prefs.suggestUsed = v }
+
+    fun updateSortByUsage(v: Boolean) { sortByUsage = v; prefs.sortByUsage = v }
+
+    fun stopSuggesting(app: AppEntry) {
+        noSuggest = noSuggest + app.key
+        prefs.noSuggest = noSuggest
+    }
+
+    fun isSuggested(app: AppEntry) = homeSuggestion?.key == app.key
+
+    fun refreshUsage() {
+        val app = getApplication<Application>()
+        val appOps = app.getSystemService(AppOpsManager::class.java)
+        usageAccess = appOps.unsafeCheckOpNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), app.packageName) == AppOpsManager.MODE_ALLOWED
+        if (!usageAccess) {
+            usage = emptyMap()
+            return
+        }
+        hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        val now = System.currentTimeMillis()
+        if (now - usageLoadedAt < USAGE_REFRESH_MS) return
+        usageLoadedAt = now
+        viewModelScope.launch { usage = withContext(Dispatchers.Default) { loadUsage(now) } }
+    }
+
+    /** Ouvertures de chaque appli par heure de la journée sur les 14 derniers jours, d'après les statistiques d'Android. */
+    private fun loadUsage(now: Long): Map<String, IntArray> {
+        val events = getApplication<Application>().getSystemService(UsageStatsManager::class.java)
+            .queryEvents(now - USAGE_WINDOW_MS, now)
+        val event = UsageEvents.Event()
+        val calendar = Calendar.getInstance()
+        val counts = HashMap<String, IntArray>()
+        var last: String? = null
+        while (events.hasNextEvent()) {
+            events.getNextEvent(event)
+            if (event.eventType != UsageEvents.Event.ACTIVITY_RESUMED) continue
+            if (event.packageName != last) {
+                calendar.timeInMillis = event.timeStamp
+                counts.getOrPut(event.packageName) { IntArray(24) }[calendar.get(Calendar.HOUR_OF_DAY)]++
+            }
+            last = event.packageName
+        }
+        return counts
+    }
+
+    fun usageAccessIntent(): Intent =
+        Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS, Uri.parse("package:" + getApplication<Application>().packageName))
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+
     fun shouldAskCalendar(): Boolean = showEvent && !hasCalendarPermission() && !prefs.calendarAsked
 
     fun markCalendarAsked() { prefs.calendarAsked = true }
@@ -554,6 +795,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     private fun updateMedia() {
         val c = controller
         val md = c?.metadata
+        val wasPlaying = media?.playing == true
         media = if (c == null || md == null) null else MediaInfo(
             title = md.getString(MediaMetadata.METADATA_KEY_TITLE).orEmpty(),
             artist = md.getString(MediaMetadata.METADATA_KEY_ARTIST)
@@ -564,7 +806,10 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
                 ?.let { it.scale(256, 256 * it.height / it.width.coerceAtLeast(1)).asImageBitmap() },
             playing = c.playbackState?.state == PlaybackState.STATE_PLAYING,
         )
+        if (media?.playing == true && !wasPlaying) mediaDismissed = false
     }
+
+    fun dismissMedia() { mediaDismissed = true }
 
     fun mediaPlayPause() {
         val c = controller!!

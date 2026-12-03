@@ -1,6 +1,9 @@
 package com.perso.launcher
 
 import android.content.Context
+import org.json.JSONArray
+import org.json.JSONException
+import org.json.JSONObject
 import androidx.core.content.edit
 
 class Prefs(context: Context) {
@@ -56,6 +59,68 @@ class Prefs(context: Context) {
         get() = sp.getString("musicApps", "")!!.split('\n').filter { it.isNotEmpty() }
         set(v) = sp.edit { putString("musicApps", v.joinToString("\n")) }
 
+    var mediaPlacement: MediaPlacement
+        get() = MediaPlacement.valueOf(sp.getString("mediaPlacement", MediaPlacement.BELOW.name)!!)
+        set(v) = sp.edit { putString("mediaPlacement", v.name) }
+
+    var widgetOffset: Float
+        get() = sp.getFloat("widgetOffset", 0f)
+        set(v) = sp.edit { putFloat("widgetOffset", v) }
+
+    var searchLaunches: Map<String, Int>
+        get() = sp.getString("searchLaunches", "")!!.split('\n').filter { it.isNotEmpty() }
+            .associate { line -> line.split('\t').let { it[0] to it[1].toInt() } }
+        set(v) = sp.edit { putString("searchLaunches", v.entries.joinToString("\n") { "${it.key}\t${it.value}" }) }
+
+    var suggestUsed: Boolean
+        get() = sp.getBoolean("suggestUsed", true)
+        set(v) = sp.edit { putBoolean("suggestUsed", v) }
+
+    var sortByUsage: Boolean
+        get() = sp.getBoolean("sortByUsage", true)
+        set(v) = sp.edit { putBoolean("sortByUsage", v) }
+
+    var noSuggest: Set<String>
+        get() = sp.getStringSet("noSuggest", emptySet())!!.toSet()
+        set(v) = sp.edit { putStringSet("noSuggest", v) }
+
+    fun export(): JSONObject = JSONObject().apply {
+        sp.all.filterKeys { it != "calendarAsked" }.forEach { (key, value) ->
+            put(
+                key,
+                when (value) {
+                    is String -> JSONObject().put("type", "string").put("value", value)
+                    is Boolean -> JSONObject().put("type", "boolean").put("value", value)
+                    is Float -> JSONObject().put("type", "float").put("value", value.toDouble())
+                    is Int -> JSONObject().put("type", "int").put("value", value)
+                    is Long -> JSONObject().put("type", "long").put("value", value)
+                    is Set<*> -> JSONObject().put("type", "set").put("value", JSONArray(value.toList()))
+                    else -> error("Type de réglage inconnu pour $key")
+                },
+            )
+        }
+    }
+
+    fun import(values: JSONObject) {
+        val asked = calendarAsked
+        sp.edit(commit = true) {
+            clear()
+            putBoolean("calendarAsked", asked)
+            values.keys().forEach { key ->
+                val entry = values.getJSONObject(key)
+                when (entry.getString("type")) {
+                    "string" -> putString(key, entry.getString("value"))
+                    "boolean" -> putBoolean(key, entry.getBoolean("value"))
+                    "float" -> putFloat(key, entry.getDouble("value").toFloat())
+                    "int" -> putInt(key, entry.getInt("value"))
+                    "long" -> putLong(key, entry.getLong("value"))
+                    "set" -> entry.getJSONArray("value").let { a -> putStringSet(key, (0 until a.length()).map(a::getString).toSet()) }
+                    else -> throw JSONException("Type de réglage inconnu pour $key")
+                }
+            }
+        }
+    }
+
     var calendarAsked: Boolean
         get() = sp.getBoolean("calendarAsked", false)
         set(v) = sp.edit { putBoolean("calendarAsked", v) }
@@ -67,4 +132,26 @@ data class Folder(val id: String, val name: String, val apps: List<String>, val 
 
 enum class IconStyle(val label: String) { MONO("Au trait"), COLOR("En couleur"), NONE("Aucune") }
 
-enum class ClockStyle(val label: String) { RELIEF("Relief"), BOLD("Gras"), THIN("Fin") }
+enum class ClockStyle(val label: String, val font: Int? = null, val size: Int = 0) {
+    RELIEF("Relief"),
+    BOLD("Gras"),
+    THIN("Fin"),
+    CAVIAR("Caviar", R.font.clock_caviar_dreams, 76),
+    CREATO("Creato", R.font.clock_creato_thin, 80),
+    BUTLER("Butler", R.font.clock_butler_light, 80),
+    BODONI("Bodoni", R.font.clock_bodoni_xt, 74),
+    GROTESK("Grotesk", R.font.clock_alte_haas, 72),
+    COOLVETICA("Coolvetica", R.font.clock_coolvetica, 84),
+    BEBAS("Bebas", R.font.bebas_neue, 100),
+    DUNE("Dune", R.font.clock_dune_rise, 64),
+    NEUROPOL("Neuropol", R.font.clock_neuropol, 56),
+    NASA("Nasa", R.font.clock_nasalization, 60),
+    NK57("NK57", R.font.clock_nk57, 80),
+    SONO("Sono", R.font.clock_sono_light, 64),
+    DIGITAL("Digital", R.font.clock_digital7, 88),
+    LCD("LCD", R.font.clock_lcd, 80),
+    MATRIX("Matrix", R.font.clock_dot_matrix, 72),
+    FRESHMAN("Freshman", R.font.clock_freshman, 68),
+}
+
+enum class MediaPlacement(val label: String) { BELOW("En dessous"), BESIDE("À droite") }
