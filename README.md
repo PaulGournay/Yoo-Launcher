@@ -1,4 +1,8 @@
 <p align="center">
+  <img src="docs/icon.png" alt="Icône Yoo Launcher" width="160">
+</p>
+
+<p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/logo-dark.png">
     <img src="docs/logo.png" alt="Yoo Launcher" width="420">

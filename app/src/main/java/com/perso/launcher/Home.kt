@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.max
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.rememberUpdatedState
 import kotlin.math.min
 import androidx.compose.ui.unit.min
 import androidx.compose.ui.geometry.CornerRadius
@@ -96,6 +97,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -202,6 +204,7 @@ fun Home(vm: LauncherViewModel, covered: Boolean, onAppMenu: (AppEntry) -> Unit,
 
     CompositionLocalProvider(LocalInk provides ink, LocalClockInk provides clockInk) {
         Box(Modifier.fillMaxSize()) {
+            vm.bouquet?.let { HomeBouquet(it, running = !covered && resumed.isAtLeast(Lifecycle.State.RESUMED)) }
             AnimatedVisibility(vm.sleeping, enter = fadeIn(tween(600)), exit = fadeOut(tween(600))) {
                 Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.65f)))
             }
@@ -355,6 +358,16 @@ private fun HomeLayers(vm: LauncherViewModel, onAppMenu: (AppEntry) -> Unit, onF
                     .clickable { vm.openDrawer(focusSearch = true) },
                 contentAlignment = Alignment.Center,
             ) { Glyph(Modifier.size(20.dp)) { drawMagnifier(it) } }
+        }
+
+        if (vm.movingWidget) {
+            MoveBar(
+                vm,
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(start = 12.dp, end = RailTouchWidth + RailEdgeGap, bottom = 16.dp),
+            )
         }
 
         Box(
@@ -513,8 +526,8 @@ private fun HomeContent(vm: LauncherViewModel, onAppMenu: (AppEntry) -> Unit, on
     ) {
         Spacer(Modifier.height(vm.widgetOffset.dp))
         Widget(vm, onWidgetMenu)
-        Column(Modifier.padding(end = RailTouchWidth + RailEdgeGap)) {
-        if (vm.movingWidget) MoveBar(vm)
+        var free by remember { mutableIntStateOf(0) }
+        Column(Modifier.weight(1f).padding(end = RailTouchWidth + RailEdgeGap)) {
         if (vm.shownMusicApps.isNotEmpty()) {
             Row(Modifier.padding(start = 28.dp, top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Glyph(Modifier.size(14.dp)) { drawHeadphones(it) }
@@ -524,7 +537,9 @@ private fun HomeContent(vm: LauncherViewModel, onAppMenu: (AppEntry) -> Unit, on
                 AppRow(app, vm.iconStyle, big = true, onClick = { vm.launch(app) }, onLongClick = { onAppMenu(app) })
             }
         }
-        Spacer(Modifier.height(10.dp))
+        Box(Modifier.fillMaxWidth().height((vm.favoritesGap - FavoritesPadding).coerceAtLeast(0f).dp)) {
+            if (vm.movingWidget) GapHandle(vm, free, Modifier.align(Alignment.TopCenter))
+        }
         if (vm.favoriteItems.isEmpty() && vm.shownMusicApps.isEmpty()) {
             Text(
                 "Glisse sur les lettres à droite pour tes applis.\nAppui long sur l'écran pour les réglages et les favoris.",
@@ -549,7 +564,7 @@ private fun HomeContent(vm: LauncherViewModel, onAppMenu: (AppEntry) -> Unit, on
             onReorder = vm::reorderFavorites,
         )
         val haptic = LocalHapticFeedback.current
-        LazyColumn(state = listState, userScrollEnabled = false, contentPadding = PaddingValues(vertical = 10.dp)) {
+        LazyColumn(state = listState, userScrollEnabled = false, contentPadding = PaddingValues(top = min(vm.favoritesGap, FavoritesPadding).dp, bottom = FavoritesPadding.dp)) {
             items(reorder.arrange(favorites) { it.key }, key = { it.key }) { item ->
                 val lift = reorder.liftOf(item.key)
                 var bounds by remember { mutableStateOf(Rect.Zero) }
@@ -574,6 +589,7 @@ private fun HomeContent(vm: LauncherViewModel, onAppMenu: (AppEntry) -> Unit, on
         vm.homeSuggestion?.let { app ->
             AppRow(app, vm.iconStyle, big = true, onClick = { vm.launch(app) }, onLongClick = { onAppMenu(app) })
         }
+        Spacer(Modifier.weight(1f).onSizeChanged { free = it.height })
         }
     }
 }
@@ -605,7 +621,6 @@ private fun Widget(vm: LauncherViewModel, onWidgetMenu: () -> Unit) {
             val bottomGap = (if (vm.event != null) eventGap else dateGap) + 4f * density.density
             val wants = remember { WidgetWants() }
             SideEffect {
-                if (vm.event == null) wants.event = 0f
                 if (!vm.sleeping) wants.sleep = 0f
             }
             Layout(
@@ -615,7 +630,7 @@ private fun Widget(vm: LauncherViewModel, onWidgetMenu: () -> Unit) {
                             Clock(
                                 vm, onWidgetMenu, scale = (if (mediaShown) 0.8f else 1f) * vm.clockSize, trim = true,
                                 onWant = { wants.clock = it }, onFit = { editing.report(WidgetPart.CLOCK, vm.clockSize, it) },
-                            ) { clockInkTop = it }
+                            ) { clockInkTop = it.coerceAtLeast(0f) }
                         }
                         if (vm.sleeping) Box(Modifier.onSizeChanged { wants.sleep = it.width.toFloat() }) { SleepLine(compact = true) }
                         Box(Modifier.framed(editing, WidgetPart.DATE, inset)) {
@@ -623,7 +638,7 @@ private fun Widget(vm: LauncherViewModel, onWidgetMenu: () -> Unit) {
                         }
                         vm.event?.let {
                             Box(Modifier.framed(editing, WidgetPart.EVENT, inset)) {
-                                EventLine(vm, it, onWidgetMenu, compact = true, onWant = { w -> wants.event = w }, onFit = { r -> editing.report(WidgetPart.EVENT, vm.eventSize, r) }) { gap -> eventGap = gap }
+                                EventLine(vm, it, onWidgetMenu, compact = true, onFit = { r -> editing.report(WidgetPart.EVENT, vm.eventSize, r) }) { gap -> eventGap = gap }
                             }
                         }
                     }
@@ -639,7 +654,7 @@ private fun Widget(vm: LauncherViewModel, onWidgetMenu: () -> Unit) {
                 val rail = width - (RailTouchWidth + RailEdgeGap).roundToPx()
                 val avail = width - 2 * edge
                 val known = wants.clock > 0f
-                val ref = ceil(maxOf(wants.clock / vm.clockSize, wants.date / vm.dateSize, wants.event / vm.eventSize, wants.sleep)).toInt()
+                val ref = ceil(maxOf(wants.clock / vm.clockSize, wants.date / vm.dateSize, wants.sleep)).toInt()
                 val refColumn = (if (known) ref else 0).coerceAtMost(avail - if (mediaShown) card + gap else 0)
                 val start = edge + ((avail - refColumn - if (mediaShown) card + gap else 0) / 2f).roundToInt()
                 val columnCenter = start + refColumn / 2f
@@ -647,7 +662,7 @@ private fun Widget(vm: LauncherViewModel, onWidgetMenu: () -> Unit) {
                 val near = MinEdge.roundToPx()
                 val apart = MinGap.roundToPx()
                 fun place(center: Float, size: Int, low: Int, high: Int) = (center - size / 2f).roundToInt().coerceAtMost(high - size).coerceAtLeast(low)
-                val columnWant = if (known) ceil(maxOf(wants.clock, wants.date, wants.event, wants.sleep)).toInt() + 2 else Int.MAX_VALUE
+                val columnWant = if (known) ceil(maxOf(wants.clock, wants.date, wants.sleep)).toInt() + 2 else Int.MAX_VALUE
                 val columnGrows = !known || columnWant > ref + 2 && columnWant.toFloat() / (ref + 2) >= max(vm.mediaSize, vm.artSize)
                 val cardSlot = measurables.getOrNull(1)
                 val column: Placeable
@@ -655,17 +670,17 @@ private fun Widget(vm: LauncherViewModel, onWidgetMenu: () -> Unit) {
                 val columnX: Int
                 val slotX: Int
                 if (cardSlot == null) {
-                    column = measurables[0].measure(Constraints(maxWidth = (rail - near).coerceAtLeast(0)))
+                    column = measurables[0].measure(Constraints(maxWidth = min(rail - near, columnWant).coerceAtLeast(0)))
                     columnX = place(columnCenter, column.width, near, rail)
                     slot = null
                     slotX = 0
                 } else if (columnGrows) {
                     slot = cardSlot.measure(Constraints(maxWidth = (rail - near).coerceAtLeast(0)))
                     slotX = place(cardCenter, slot.width, near, rail)
-                    column = measurables[0].measure(Constraints(maxWidth = (slotX - apart - near).coerceAtLeast(0)))
+                    column = measurables[0].measure(Constraints(maxWidth = min(slotX - apart - near, columnWant).coerceAtLeast(0)))
                     columnX = place(columnCenter, column.width, near, slotX - apart)
                 } else {
-                    column = measurables[0].measure(Constraints(maxWidth = (rail - near).coerceAtLeast(0)))
+                    column = measurables[0].measure(Constraints(maxWidth = min(rail - near, columnWant).coerceAtLeast(0)))
                     columnX = place(columnCenter, column.width, near, rail)
                     slot = cardSlot.measure(Constraints(maxWidth = (rail - columnX - column.width - apart).coerceAtLeast(0)))
                     slotX = place(cardCenter, slot.width, columnX + column.width + apart, rail)
@@ -689,13 +704,14 @@ private fun Widget(vm: LauncherViewModel, onWidgetMenu: () -> Unit) {
 }
 
 private const val MaxWidgetOffset = 320f
+private const val FavoritesPadding = 10f
+private const val MaxFavoritesGap = 300f
 
 private enum class WidgetPart { CLOCK, DATE, EVENT, MEDIA, ART }
 
 private class WidgetWants {
     var clock by mutableFloatStateOf(0f)
     var date by mutableFloatStateOf(0f)
-    var event by mutableFloatStateOf(0f)
     var sleep by mutableFloatStateOf(0f)
 }
 
@@ -866,11 +882,19 @@ private val TrimmedLine = androidx.compose.ui.text.TextStyle(
 )
 
 @Composable
-private fun MoveBar(vm: LauncherViewModel) {
+private fun MoveBar(vm: LauncherViewModel, modifier: Modifier) {
     val ink = LocalInk.current
     val density = LocalDensity.current
     BackHandler { vm.finishMovingWidget() }
-    Box(Modifier.fillMaxWidth().height(48.dp).pointerInput(Unit) { detectTapGestures { } }, contentAlignment = Alignment.Center) {
+    Box(
+        modifier
+            .fillMaxWidth()
+            .height(56.dp)
+            .shadow(6.dp, RoundedCornerShape(28.dp))
+            .background(paperColor(), RoundedCornerShape(28.dp))
+            .pointerInput(Unit) { detectTapGestures { } },
+        contentAlignment = Alignment.Center,
+    ) {
         Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(2.dp).background(ink.copy(alpha = 0.2f)))
         Row(horizontalArrangement = Arrangement.spacedBy(48.dp)) {
             Box(
@@ -903,6 +927,43 @@ private fun MoveBar(vm: LauncherViewModel) {
                 contentAlignment = Alignment.Center,
             ) { Glyph(Modifier.size(18.dp)) { drawCheck(it) } }
         }
+    }
+}
+
+@Composable
+private fun GapHandle(vm: LauncherViewModel, freePx: Int, modifier: Modifier) {
+    val ink = LocalInk.current
+    val density = LocalDensity.current
+    val haptic = LocalHapticFeedback.current
+    val gap = vm.favoritesGap
+    val free by rememberUpdatedState(freePx)
+    Box(
+        modifier
+            .wrapContentHeight(Alignment.Top, unbounded = true)
+            .width(160.dp)
+            .height(max(48f, gap).dp)
+            .pointerInput(Unit) {
+                var limit = MaxFavoritesGap
+                detectVerticalDragGestures(
+                    onDragStart = { limit = min(MaxFavoritesGap, vm.favoritesGap + free / density.density) },
+                    onDragEnd = { vm.saveWidgetSizes() },
+                    onDragCancel = { vm.saveWidgetSizes() },
+                ) { change, dy ->
+                    change.consume()
+                    val before = vm.favoritesGap
+                    val after = (before + dy / density.density).coerceIn(0f, limit)
+                    vm.moveFavorites(after)
+                    if (floor(after / 8f) != floor(before / 8f)) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                }
+            },
+    ) {
+        Box(
+            Modifier
+                .align(Alignment.TopCenter)
+                .offset(y = (gap / 2f).dp - 2.dp)
+                .size(36.dp, 4.dp)
+                .background(ink, RoundedCornerShape(2.dp)),
+        )
     }
 }
 
@@ -1091,7 +1152,7 @@ private fun InfoLine(vm: LauncherViewModel, onWidgetMenu: () -> Unit, compact: B
 }
 
 @Composable
-private fun EventLine(vm: LauncherViewModel, e: EventInfo, onWidgetMenu: () -> Unit, compact: Boolean, onWant: (Float) -> Unit = {}, onFit: (Float) -> Unit = {}, onBaselineGap: (Float) -> Unit = {}) {
+private fun EventLine(vm: LauncherViewModel, e: EventInfo, onWidgetMenu: () -> Unit, compact: Boolean, onFit: (Float) -> Unit = {}, onBaselineGap: (Float) -> Unit = {}) {
     val ink = LocalInk.current
     val fmt = SimpleDateFormat("HH:mm", Locale.getDefault())
     val time = (if (e.allDay) "Toute la journée" else "${fmt.format(Date(e.begin))}–${fmt.format(Date(e.end))}") +
@@ -1110,8 +1171,6 @@ private fun EventLine(vm: LauncherViewModel, e: EventInfo, onWidgetMenu: () -> U
         val s = if (constraints.hasBoundedWidth && needed > room) wanted * room / needed else wanted
         SideEffect { onFit(s / wanted) }
         if (compact) {
-            val title = measurer.measure(e.title, textStyle.copy(fontSize = 15.sp * wanted), softWrap = false).size.width.toFloat()
-            SideEffect { onWant(max(title, needed)) }
             Column(
                 Modifier
                     .combinedClickable(onClick = { vm.openEvent(e) }, onLongClick = onWidgetMenu)

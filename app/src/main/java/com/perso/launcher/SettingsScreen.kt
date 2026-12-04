@@ -46,6 +46,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.PageSize
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -113,6 +114,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.abs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -140,7 +142,7 @@ private val HeaderHeight = 200.dp
 private val PinyonScript = FontFamily(Font(R.font.pinyon_script))
 private val PillThreshold = 120.dp
 private val LogoBarHeight = 44.dp
-private const val LogoMinScale = 0.45f
+private const val LogoMinScale = 0.345f
 
 @Composable
 fun SettingsScreen(vm: LauncherViewModel, onClose: () -> Unit, onBackup: () -> Unit, onEnableEvent: () -> Unit) {
@@ -204,53 +206,56 @@ private fun SettingsPage(title: String, logo: LogoIntro?, content: @Composable C
                 .navigationBarsPadding()
                 .padding(bottom = 24.dp),
         ) {
-            Column(
-                Modifier.fillMaxWidth().height(HeaderHeight).then(if (logo != null) Modifier.zIndex(1f) else Modifier),
-                verticalArrangement = Arrangement.Center,
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                if (logo != null) {
-                    Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .onPlaced { logoCenter = it.positionInParent().y + it.size.height / 2f }
-                            .graphicsLayer { translationY = (scroll.value - collapseDistance()).coerceAtLeast(0f) }
-                            .drawBehind {
-                                val f = collapse()
-                                if (f > 0f) drawRect(surface, Offset(0f, (size.height - barHeight) / 2f), Size(size.width, barHeight), alpha = f)
-                            },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        WritingLogo(
-                            "Yoo Launcher",
-                            logo,
-                            PinyonScript,
-                            46.sp,
-                            Modifier.graphicsLayer {
-                                val s = 1f - (1f - LogoMinScale) * collapse()
-                                scaleX = s
-                                scaleY = s
-                            },
-                        )
+            Box(Modifier.fillMaxWidth().height(HeaderHeight).then(if (logo != null) Modifier.zIndex(1f) else Modifier)) {
+                if (logo != null) AsciiGarden(logo, alpha = { (1f - collapse() * 2f).coerceIn(0f, 1f) }, modifier = Modifier.matchParentSize())
+                Column(
+                    Modifier.fillMaxSize(),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    if (logo != null) {
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .onPlaced { logoCenter = it.positionInParent().y + it.size.height / 2f }
+                                .graphicsLayer { translationY = (scroll.value - collapseDistance()).coerceAtLeast(0f) }
+                                .drawBehind {
+                                    val f = collapse()
+                                    if (f > 0f) drawRect(surface, Offset(0f, (size.height - barHeight) / 2f), Size(size.width, barHeight), alpha = f)
+                                },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            WritingLogo(
+                                "Yoo Launcher",
+                                logo,
+                                PinyonScript,
+                                60.sp,
+                                Modifier.graphicsLayer {
+                                    val s = 1f - (1f - LogoMinScale) * collapse()
+                                    scaleX = s
+                                    scaleY = s
+                                },
+                            )
+                        }
+                        Spacer(Modifier.height(4.dp))
                     }
-                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        title,
+                        fontSize = 30.sp,
+                        lineHeight = 36.sp,
+                        fontWeight = FontWeight.Light,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .padding(horizontal = 32.dp)
+                            .then(
+                                if (logo == null) Modifier else Modifier.graphicsLayer {
+                                    val t = logo.title.value
+                                    alpha = t * (1f - collapse() * 1.6f).coerceIn(0f, 1f)
+                                    translationY = (1f - t) * titleShift
+                                },
+                            ),
+                    )
                 }
-                Text(
-                    title,
-                    fontSize = 30.sp,
-                    lineHeight = 36.sp,
-                    fontWeight = FontWeight.Light,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier
-                        .padding(horizontal = 32.dp)
-                        .then(
-                            if (logo == null) Modifier else Modifier.graphicsLayer {
-                                val t = logo.title.value
-                                alpha = t * (1f - collapse() * 1.6f).coerceIn(0f, 1f)
-                                translationY = (1f - t) * titleShift
-                            },
-                        ),
-                )
             }
             content()
         }
@@ -539,12 +544,39 @@ private fun ThemesPage(vm: LauncherViewModel, open: (Page) -> Unit, onEdit: (The
 private fun ReadyThemesPage(vm: LauncherViewModel, onEdit: (Theme) -> Unit) {
     val context = LocalContext.current
     val pager = rememberPagerState { ReadyThemes.size }
-    HorizontalPager(pager, contentPadding = PaddingValues(horizontal = 48.dp), pageSpacing = 16.dp) { index ->
-        val theme = ReadyThemes[index]
-        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-            ThemePreview(vm, theme, Modifier.height((LocalConfiguration.current.screenHeightDp - 520).coerceIn(280, 440).dp))
-            Text(theme.name, fontSize = 20.sp, modifier = Modifier.padding(top = 14.dp))
-            Text("Horloge ${theme.clock.label} · Police ${theme.font.label}", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    val previewHeight = (LocalConfiguration.current.screenHeightDp - 520).coerceIn(280, 440).dp
+    val page = previewHeight * 9f / 19f
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        HorizontalPager(
+            pager,
+            pageSize = PageSize.Fixed(page),
+            contentPadding = PaddingValues(horizontal = (maxWidth - page) / 2),
+            pageSpacing = 20.dp,
+        ) { index ->
+            val offset = abs(pager.currentPage - index + pager.currentPageOffsetFraction).coerceAtMost(1f)
+            ThemePreview(
+                vm, ReadyThemes[index],
+                Modifier.height(previewHeight).graphicsLayer {
+                    val k = 1f - 0.12f * offset
+                    scaleX = k
+                    scaleY = k
+                    alpha = 1f - 0.5f * offset
+                },
+            )
+        }
+    }
+    val theme = ReadyThemes[pager.currentPage]
+    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(theme.name, fontSize = 20.sp, modifier = Modifier.padding(top = 14.dp))
+        Text("Horloge ${theme.clock.label} · Police ${theme.font.label}", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            repeat(ReadyThemes.size) { i ->
+                val on = i == pager.currentPage
+                Box(
+                    Modifier.size(if (on) 8.dp else 6.dp).align(Alignment.CenterVertically).clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.onSurface.copy(alpha = if (on) 0.9f else 0.25f)),
+                )
+            }
         }
     }
     Column(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -732,6 +764,7 @@ fun ThemePreview(vm: LauncherViewModel, theme: Theme, modifier: Modifier = Modif
                     modifier = Modifier.align(Alignment.BottomCenter).padding(start = d(24f), end = d(24f), bottom = d(28f)),
                 )
             }
+            theme.garden?.let { Bouquet(it, progress = { 1f }, tick = { 0 }, modifier = Modifier.fillMaxSize()) }
             CompositionLocalProvider(LocalInk provides ink, LocalIconBadge provides theme.badge) {
                 ProvideTextStyle(LocalTextStyle.current.copy(fontFamily = listFamily(theme.font), color = ink)) {
                     Column(Modifier.fillMaxSize().padding(top = d(44f), end = d(58f))) {
@@ -954,20 +987,29 @@ private fun ColorTab(draft: Theme, onChange: (Theme) -> Unit) {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun WallpaperTab(draft: Theme, file: File?, onChange: (Theme) -> Unit) {
-    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        WallpaperChoice("Garder mon fond", draft.wallpaper == null && draft.wallpaperFile == null, { onChange(draft.copy(wallpaper = null, wallpaperFile = null)) }) {
-            CompositionLocalProvider(LocalInk provides MaterialTheme.colorScheme.onSurfaceVariant) { Glyph(Modifier.size(22.dp)) { drawPicture(it) } }
-        }
-        if (file != null) {
-            WallpaperChoice("Ton image", draft.wallpaper == null && draft.wallpaperFile == file.path, { onChange(draft.copy(wallpaper = null, wallpaperFile = file.path)) }) {
-                WallpaperImage(file, Modifier.fillMaxSize())
+    Column {
+        FlowRow(Modifier.padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(selected = draft.garden == null, onClick = { onChange(draft.copy(garden = null)) }, label = { Text("Sans jardin") })
+            BouquetStyle.entries.forEach { style ->
+                FilterChip(selected = draft.garden == style, onClick = { onChange(draft.copy(garden = style)) }, label = { Text("Jardin ${style.label.lowercase()}") })
             }
         }
-        Wallpaper.entries.forEach { wall ->
-            WallpaperChoice(wall.label, draft.wallpaper == wall, { onChange(draft.copy(wallpaper = wall, wallpaperFile = null)) }) {
-                WallpaperImage(wall, Modifier.fillMaxSize())
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            WallpaperChoice("Garder mon fond", draft.wallpaper == null && draft.wallpaperFile == null, { onChange(draft.copy(wallpaper = null, wallpaperFile = null)) }) {
+                CompositionLocalProvider(LocalInk provides MaterialTheme.colorScheme.onSurfaceVariant) { Glyph(Modifier.size(22.dp)) { drawPicture(it) } }
+            }
+            if (file != null) {
+                WallpaperChoice("Ton image", draft.wallpaper == null && draft.wallpaperFile == file.path, { onChange(draft.copy(wallpaper = null, wallpaperFile = file.path)) }) {
+                    WallpaperImage(file, Modifier.fillMaxSize())
+                }
+            }
+            Wallpaper.entries.forEach { wall ->
+                WallpaperChoice(wall.label, draft.wallpaper == wall, { onChange(draft.copy(wallpaper = wall, wallpaperFile = null)) }) {
+                    WallpaperImage(wall, Modifier.fillMaxSize())
+                }
             }
         }
     }

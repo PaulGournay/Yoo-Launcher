@@ -26,6 +26,8 @@
     <application
         android:allowBackup="false"
         android:label="Yoo Launcher"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher"
         android:theme="@style/Theme.Launcher">
         <activity
             android:name=".MainActivity"

@@ -88,6 +88,10 @@ class Prefs(context: Context) {
         get() = sp.getFloat("artSize", 1f)
         set(v) = sp.edit { putFloat("artSize", v) }
 
+    var favoritesGap: Float
+        get() = sp.getFloat("favoritesGap", DefaultFavoritesGap)
+        set(v) = sp.edit { putFloat("favoritesGap", v) }
+
     var searchLaunches: Map<String, Int>
         get() = sp.getString("searchLaunches", "")!!.split('\n').filter { it.isNotEmpty() }
             .associate { line -> line.split('\t').let { it[0] to it[1].toInt() } }
@@ -124,6 +128,10 @@ class Prefs(context: Context) {
     var wallpaperFile: String?
         get() = sp.getString("wallpaperFile", null)
         set(v) = sp.edit { putString("wallpaperFile", v) }
+
+    var bouquet: BouquetStyle?
+        get() = sp.getString("bouquet", "")!!.ifEmpty { null }?.let(BouquetStyle::valueOf)
+        set(v) = sp.edit { putString("bouquet", v?.name.orEmpty()) }
 
     var themeName: String?
         get() = sp.getString("themeName", null)
@@ -223,6 +231,8 @@ class Prefs(context: Context) {
 
 private const val SEP = ";"
 
+const val DefaultFavoritesGap = 20f
+
 data class Folder(val id: String, val name: String, val apps: List<String>, val inList: Boolean, val icon: String? = null)
 
 enum class IconStyle(val label: String) { MONO("Au trait"), COLOR("En couleur"), NONE("Aucune") }
@@ -267,6 +277,9 @@ enum class Wallpaper(val label: String, val res: Int) {
     SABLE("Sable", R.drawable.wall_sable),
     OCEAN("Océan", R.drawable.wall_ocean),
     RETRO("Rétro", R.drawable.wall_retro),
+    BLANC("Blanc", R.drawable.wall_blanc),
+    NOIR("Noir", R.drawable.wall_noir),
+    CREME("Crème", R.drawable.wall_creme),
 }
 
 data class Theme(
@@ -278,6 +291,7 @@ data class Theme(
     val badge: Boolean,
     val ink: Int?,
     val wallpaperFile: String? = null,
+    val garden: BouquetStyle? = null,
 ) {
     val wallFile: File? get() = wallpaperFile?.let(::File)?.takeIf(File::exists)
 
@@ -290,6 +304,7 @@ data class Theme(
         .put("badge", badge)
         .put("ink", ink?.let { Integer.toHexString(it) }.orEmpty())
         .put("wallpaperFile", wallpaperFile.orEmpty())
+        .put("garden", garden?.name.orEmpty())
 
     companion object {
         fun fromJson(o: JSONObject) = Theme(
@@ -301,6 +316,7 @@ data class Theme(
             badge = o.getBoolean("badge"),
             ink = o.getString("ink").ifEmpty { null }?.toLong(16)?.toInt(),
             wallpaperFile = o.optString("wallpaperFile").ifEmpty { null },
+            garden = o.optString("garden").ifEmpty { null }?.let(BouquetStyle::valueOf),
         )
     }
 }
@@ -320,6 +336,10 @@ val ReadyThemes = listOf(
     Theme("Sable", Wallpaper.SABLE, ClockStyle.BODONI, ListFont.CAVIAR, IconStyle.MONO, false, 0xFF2F2B28.toInt()),
     Theme("Océan", Wallpaper.OCEAN, ClockStyle.BEBAS, ListFont.MANROPE, IconStyle.MONO, true, 0xFFFFFFFF.toInt()),
     Theme("Rétro", Wallpaper.RETRO, ClockStyle.MATRIX, ListFont.NK57, IconStyle.MONO, false, 0xFF39FF6A.toInt()),
+    Theme("Blanc", Wallpaper.BLANC, ClockStyle.THIN, ListFont.MANROPE, IconStyle.MONO, false, 0xFF000000.toInt()),
+    Theme("Noir", Wallpaper.NOIR, ClockStyle.THIN, ListFont.MANROPE, IconStyle.MONO, false, 0xFFFFFFFF.toInt()),
+    Theme("Jardin nuit", Wallpaper.NOIR, ClockStyle.BUTLER, ListFont.BUTLER, IconStyle.MONO, false, 0xFFFFFFFF.toInt(), garden = BouquetStyle.NUIT),
+    Theme("Jardin jour", Wallpaper.CREME, ClockStyle.BUTLER, ListFont.BUTLER, IconStyle.MONO, false, 0xFF1A1A1A.toInt(), garden = BouquetStyle.JOUR),
 )
 
 enum class MediaPlacement(val label: String) { BELOW("En dessous"), BESIDE("À droite") }

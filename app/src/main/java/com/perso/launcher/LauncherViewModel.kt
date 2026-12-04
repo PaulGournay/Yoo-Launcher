@@ -184,6 +184,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     var eventSize by mutableStateOf(prefs.eventSize); private set
     var mediaSize by mutableStateOf(prefs.mediaSize); private set
     var artSize by mutableStateOf(prefs.artSize); private set
+    var favoritesGap by mutableStateOf(prefs.favoritesGap); private set
     var movingWidget by mutableStateOf(false); private set
     private var searchLaunches by mutableStateOf(prefs.searchLaunches)
     var suggestUsed by mutableStateOf(prefs.suggestUsed); private set
@@ -201,6 +202,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     var myThemes by mutableStateOf(prefs.myThemes); private set
     var appliedWallpaper by mutableStateOf(prefs.wallpaper); private set
     var appliedWallpaperFile by mutableStateOf(prefs.wallpaperFile); private set
+    var bouquet by mutableStateOf(prefs.bouquet); private set
     var themeHistory by mutableStateOf(prefs.themeHistory); private set
     var musicCloud by mutableStateOf(prefs.musicCloud); private set
     var popupOnSwipe by mutableStateOf(prefs.appPopup); private set
@@ -517,6 +519,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         eventSize = prefs.eventSize
         mediaSize = prefs.mediaSize
         artSize = prefs.artSize
+        favoritesGap = prefs.favoritesGap
         searchLaunches = prefs.searchLaunches
         musicKeys = prefs.musicApps
         suggestUsed = prefs.suggestUsed
@@ -529,6 +532,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         myThemes = prefs.myThemes
         appliedWallpaper = prefs.wallpaper
         appliedWallpaperFile = prefs.wallpaperFile
+        bouquet = prefs.bouquet
         themeHistory = prefs.themeHistory
         musicCloud = prefs.musicCloud
         popupOnSwipe = prefs.appPopup
@@ -588,6 +592,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     fun resizeEvent(v: Float) { eventSize = v }
     fun resizeMedia(v: Float) { mediaSize = v }
     fun resizeArt(v: Float) { artSize = v }
+    fun moveFavorites(v: Float) { favoritesGap = v }
 
     fun saveWidgetSizes() {
         prefs.clockSize = clockSize
@@ -595,6 +600,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         prefs.eventSize = eventSize
         prefs.mediaSize = mediaSize
         prefs.artSize = artSize
+        prefs.favoritesGap = favoritesGap
     }
 
     fun resetWidgetSizes() {
@@ -603,6 +609,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         eventSize = 1f
         mediaSize = 1f
         artSize = 1f
+        favoritesGap = DefaultFavoritesGap
         saveWidgetSizes()
     }
 
@@ -790,7 +797,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun updateClockStyle(v: ClockStyle) { clockStyle = v; prefs.clockStyle = v }
-    fun currentTheme() = Theme(themeName ?: "Mon thème", appliedWallpaper, clockStyle, listFont, iconStyle, iconBadge, inkOverride, appliedWallpaperFile)
+    fun currentTheme() = Theme(themeName ?: "Mon thème", appliedWallpaper, clockStyle, listFont, iconStyle, iconBadge, inkOverride, appliedWallpaperFile, bouquet)
 
     fun applyTheme(t: Theme, name: String = t.name) {
         val now = currentTheme()
@@ -803,6 +810,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         iconBadge = t.badge; prefs.iconBadge = t.badge
         inkOverride = t.ink; prefs.ink = t.ink
         themeName = name; prefs.themeName = name
+        bouquet = t.garden; prefs.bouquet = t.garden
         val wall = t.wallpaper
         val file = if (wall == null) t.wallFile ?: return else null
         viewModelScope.launch {

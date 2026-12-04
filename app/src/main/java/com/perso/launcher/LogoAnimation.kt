@@ -5,6 +5,9 @@ import android.graphics.Paint
 import android.graphics.PathMeasure
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
@@ -34,8 +37,10 @@ class LogoIntro(val replay: Boolean) {
     val stroke = Animatable(if (replay) 0f else 1f)
     val fill = Animatable(if (replay) 0f else 1f)
     val title = Animatable(if (replay) 0f else 1f)
+    val flower = Animatable(if (replay) 0f else 1f)
 
-    suspend fun play() {
+    suspend fun play() = coroutineScope {
+        launch { flower.animateTo(1f, tween(GardenMillis, easing = LinearEasing)) }
         stroke.animateTo(1f, tween(1000, easing = FastOutSlowInEasing))
         fill.animateTo(1f, tween(250, easing = FastOutSlowInEasing))
         title.animateTo(1f, tween(300, easing = FastOutSlowInEasing))
