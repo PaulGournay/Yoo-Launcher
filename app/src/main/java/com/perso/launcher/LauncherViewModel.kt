@@ -238,7 +238,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     var mediaAccess by mutableStateOf(false); private set
     var event by mutableStateOf<EventInfo?>(null); private set
 
-    val cloudShown: Boolean get() = musicCloud && media?.playing == true
+    val cloudShown: Boolean get() = musicCloud && media?.playing == true && !mediaDismissed
 
     private val asleep by derivedStateOf { if (sleeping) sleepApps.toSet() else emptySet() }
 
