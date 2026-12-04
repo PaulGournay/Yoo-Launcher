@@ -2,6 +2,7 @@
 
 package com.perso.launcher
 
+import androidx.compose.foundation.isSystemInDarkTheme
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -12,13 +13,38 @@ import android.provider.Settings
 import android.text.format.DateFormat
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.input.pointer.positionChangeIgnoreConsumed
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.animation.expandHorizontally
 import kotlin.math.sign
 import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.ceil
+import kotlin.math.floor
+import androidx.compose.ui.layout.Placeable
+import androidx.compose.ui.unit.max
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.runtime.SideEffect
+import kotlin.math.min
+import androidx.compose.ui.unit.min
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.expandVertically
@@ -74,6 +100,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -136,6 +163,7 @@ private val RailTouchWidth = 44.dp
 private val RailLetterInset = 15.dp
 private val RailBottomGap = 43.dp
 private val ListTop = 268.dp
+private const val PullResistance = 0.4f
 private const val STAR = "★"
 private const val FOLDERS = "◇"
 private const val LAUNCHER = "○"
@@ -147,12 +175,53 @@ private class ActionSectionRow(override val key: String, val label: String, val 
 private class Section(val key: String, val title: String, val rows: List<SectionRow>)
 
 @Composable
-fun Home(vm: LauncherViewModel, onAppMenu: (AppEntry) -> Unit, onFolderMenu: (String) -> Unit, onSettings: () -> Unit, onWidgetMenu: () -> Unit) {
+fun Home(vm: LauncherViewModel, covered: Boolean, onAppMenu: (AppEntry) -> Unit, onFolderMenu: (String) -> Unit, onSettings: () -> Unit, onWidgetMenu: () -> Unit) {
+    val themeInk = LocalInk.current
+    val resumed by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
+    val media = vm.media
+    val cloud = vm.cloudShown
+    val art = remember(media?.title, media?.artist, media?.art != null) { media?.art }
+    var cloudArt by remember { mutableStateOf<ImageBitmap?>(null) }
+    if (cloud) cloudArt = art
+    val palette by rememberArtworkPalette(cloudArt)
+    val dark = isSystemInDarkTheme()
+    val homeInk = when {
+        cloud -> if (dark) Color.White else CloudInkLight
+        vm.sleeping -> Color.White
+        else -> themeInk
+    }
+    val ink by animateColorAsState(homeInk, tween(600), label = "homeInk")
+    val clockInk by animateColorAsState(if (cloud) clockColorOf(palette, dark) else homeInk, tween(600), label = "clockInk")
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            vm.refreshSleep()
+            delay(60_000 - System.currentTimeMillis() % 60_000)
+        }
+    }
+
+    CompositionLocalProvider(LocalInk provides ink, LocalClockInk provides clockInk) {
+        Box(Modifier.fillMaxSize()) {
+            AnimatedVisibility(vm.sleeping, enter = fadeIn(tween(600)), exit = fadeOut(tween(600))) {
+                Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.65f)))
+            }
+            AnimatedVisibility(cloud, enter = fadeIn(tween(600)), exit = fadeOut(tween(600))) {
+                MusicCloud(cloudArt, palette, running = cloud && !covered && resumed.isAtLeast(Lifecycle.State.RESUMED), dark = dark)
+            }
+            HomeLayers(vm, onAppMenu, onFolderMenu, onSettings, onWidgetMenu)
+        }
+    }
+}
+
+@Composable
+private fun HomeLayers(vm: LauncherViewModel, onAppMenu: (AppEntry) -> Unit, onFolderMenu: (String) -> Unit, onSettings: () -> Unit, onWidgetMenu: () -> Unit) {
     val context = LocalContext.current
     val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current
     val scope = rememberCoroutineScope()
-    val swipeThreshold = with(density) { 60.dp.toPx() }
+    val swipeThreshold = with(density) { 48.dp.toPx() }
+    val flingMin = with(density) { 16.dp.toPx() }
+    val flingVelocity = with(density) { 400.dp.toPx() }
     val itemH = with(density) { RailItemHeight.toPx() }
     val dp = density.density
     val baseDepth = 93f * dp
@@ -166,6 +235,7 @@ fun Home(vm: LauncherViewModel, onAppMenu: (AppEntry) -> Unit, onFolderMenu: (St
     var railCoords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     val wave = remember { Animatable(0f) }
     val bubbleAlpha = remember { Animatable(0f) }
+    val pull = remember { Animatable(0f) }
 
     val sections = remember(vm.sections, vm.folders, vm.recentApps, onSettings) {
         buildList {
@@ -198,17 +268,51 @@ fun Home(vm: LauncherViewModel, onAppMenu: (AppEntry) -> Unit, onFolderMenu: (St
                 }
                 .pointerInput(vm.movingWidget) {
                     if (vm.movingWidget) return@pointerInput
-                    var total = 0f
-                    detectVerticalDragGestures(
-                        onDragStart = { total = 0f },
-                        onDragEnd = {
-                            if (total < -swipeThreshold) vm.openDrawer(focusSearch = true)
-                            else if (total > swipeThreshold) expandNotifications(context)
-                        },
-                    ) { _, dy -> total += dy }
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                        val tracker = VelocityTracker()
+                        tracker.addPosition(down.uptimeMillis, down.position)
+                        val slop = viewConfiguration.touchSlop
+                        var pulling = false
+                        while (true) {
+                            val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: break
+                            if (!pulling && change.isConsumed) break
+                            tracker.addPosition(change.uptimeMillis, change.position)
+                            val dx = change.position.x - down.position.x
+                            val dy = change.position.y - down.position.y
+                            if (!pulling) {
+                                if (!change.pressed) break
+                                if (change.uptimeMillis - down.uptimeMillis > viewConfiguration.longPressTimeoutMillis) break
+                                if (abs(dx) > slop && abs(dx) > abs(dy)) break
+                                if (abs(dy) <= slop && abs(dx) <= slop) continue
+                                pulling = true
+                            }
+                            change.consume()
+                            if (change.pressed) {
+                                scope.launch { pull.snapTo(dy * PullResistance) }
+                                continue
+                            }
+                            val vy = tracker.calculateVelocity().y
+                            val up = dy < -swipeThreshold || (dy < -flingMin && vy < -flingVelocity)
+                            val downSwipe = dy > swipeThreshold || (dy > flingMin && vy > flingVelocity)
+                            if (up || downSwipe) haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            if (up) {
+                                vm.openDrawer(focusSearch = true)
+                                scope.launch { pull.animateTo(0f, tween(250)) }
+                            } else {
+                                if (downSwipe) expandNotifications(context)
+                                scope.launch { pull.animateTo(0f, spring(dampingRatio = 0.6f, stiffness = Spring.StiffnessMedium)) }
+                            }
+                            break
+                        }
+                    }
                 },
         ) {
-            if (homeVisible) HomeContent(vm, onAppMenu, onFolderMenu, onWidgetMenu)
+            if (homeVisible) {
+                Box(Modifier.graphicsLayer { translationY = pull.value }) {
+                    HomeContent(vm, onAppMenu, onFolderMenu, onWidgetMenu)
+                }
+            }
         }
 
         var shownLetter by remember { mutableStateOf(letter) }
@@ -444,10 +548,22 @@ private fun HomeContent(vm: LauncherViewModel, onAppMenu: (AppEntry) -> Unit, on
             },
             onReorder = vm::reorderFavorites,
         )
+        val haptic = LocalHapticFeedback.current
         LazyColumn(state = listState, userScrollEnabled = false, contentPadding = PaddingValues(vertical = 10.dp)) {
             items(reorder.arrange(favorites) { it.key }, key = { it.key }) { item ->
                 val lift = reorder.liftOf(item.key)
-                Box(reorderableItem(reorder, item.key)) {
+                var bounds by remember { mutableStateOf(Rect.Zero) }
+                val popup = if (vm.popupOnSwipe && item is AppItem) {
+                    Modifier
+                        .onGloballyPositioned { bounds = it.boundsInRoot() }
+                        .swipeRight(item) {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            vm.openAppPopup(item.app, bounds)
+                        }
+                } else {
+                    Modifier
+                }
+                Box(reorderableItem(reorder, item.key).then(popup)) {
                     when (item) {
                         is AppItem -> AppRow(item.app, vm.iconStyle, big = true, onClick = { vm.launch(item.app) }, onLongClick = null, lift = lift)
                         is FolderItem -> FolderRow(vm, item.folder, big = true, onLongClick = null, lift = lift)
@@ -473,33 +589,99 @@ private fun Widget(vm: LauncherViewModel, onWidgetMenu: () -> Unit) {
             vm.moveWidget((vm.widgetOffset + dy / density.density).coerceIn(0f, MaxWidgetOffset))
         }
     }
-    Column(drag) {
+    val frames = remember { WidgetFrames() }
+    val editing = frames.takeIf { vm.movingWidget }
+    val inset = if (vm.mediaPlacement == MediaPlacement.BESIDE) 0.dp else 28.dp
+    Column(
+        Modifier
+            .then(if (editing != null) Modifier.resizeFrames(vm, editing) else Modifier)
+            .then(drag),
+    ) {
         if (vm.mediaPlacement == MediaPlacement.BESIDE) {
-            Row(
-                Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally),
-            ) {
-                var columnHeight by remember { mutableIntStateOf(0) }
-                var clockInkTop by remember { mutableFloatStateOf(0f) }
-                var dateGap by remember { mutableFloatStateOf(0f) }
-                var eventGap by remember { mutableFloatStateOf(0f) }
-                val bottomGap = (if (vm.event != null) eventGap else dateGap) + 4f * density.density
-                Column(
-                    Modifier.weight(1f, fill = false).onSizeChanged { columnHeight = it.height },
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Clock(vm, onWidgetMenu, scale = if (mediaShown) 0.8f else 1f, trim = true) { clockInkTop = it }
-                    InfoLine(vm, onWidgetMenu, compact = true) { dateGap = it }
-                    vm.event?.let { EventLine(vm, it, onWidgetMenu, compact = true) { gap -> eventGap = gap } }
+            var columnHeight by remember { mutableIntStateOf(0) }
+            var clockInkTop by remember { mutableFloatStateOf(0f) }
+            var dateGap by remember { mutableFloatStateOf(0f) }
+            var eventGap by remember { mutableFloatStateOf(0f) }
+            val bottomGap = (if (vm.event != null) eventGap else dateGap) + 4f * density.density
+            val wants = remember { WidgetWants() }
+            SideEffect {
+                if (vm.event == null) wants.event = 0f
+                if (!vm.sleeping) wants.sleep = 0f
+            }
+            Layout(
+                content = {
+                    Column(Modifier.onSizeChanged { columnHeight = it.height }, horizontalAlignment = Alignment.CenterHorizontally) {
+                        Box(Modifier.framed(editing, WidgetPart.CLOCK, inset)) {
+                            Clock(
+                                vm, onWidgetMenu, scale = (if (mediaShown) 0.8f else 1f) * vm.clockSize, trim = true,
+                                onWant = { wants.clock = it }, onFit = { editing.report(WidgetPart.CLOCK, vm.clockSize, it) },
+                            ) { clockInkTop = it }
+                        }
+                        if (vm.sleeping) Box(Modifier.onSizeChanged { wants.sleep = it.width.toFloat() }) { SleepLine(compact = true) }
+                        Box(Modifier.framed(editing, WidgetPart.DATE, inset)) {
+                            InfoLine(vm, onWidgetMenu, compact = true, onWant = { wants.date = it }, onFit = { editing.report(WidgetPart.DATE, vm.dateSize, it) }) { dateGap = it }
+                        }
+                        vm.event?.let {
+                            Box(Modifier.framed(editing, WidgetPart.EVENT, inset)) {
+                                EventLine(vm, it, onWidgetMenu, compact = true, onWant = { w -> wants.event = w }, onFit = { r -> editing.report(WidgetPart.EVENT, vm.eventSize, r) }) { gap -> eventGap = gap }
+                            }
+                        }
+                    }
+                    MediaSlot(vm, media, horizontal = true) { CompactMediaCard(vm, it, onWidgetMenu, columnHeight, clockInkTop, bottomGap, editing) }
+                },
+                modifier = Modifier.fillMaxWidth(),
+            ) { measurables, constraints ->
+                val width = constraints.maxWidth
+                val edge = 12.dp.roundToPx()
+                val gap = 16.dp.roundToPx()
+                val cardWidth = 120.dp.roundToPx()
+                val card = if (mediaShown) cardWidth else 0
+                val rail = width - (RailTouchWidth + RailEdgeGap).roundToPx()
+                val avail = width - 2 * edge
+                val known = wants.clock > 0f
+                val ref = ceil(maxOf(wants.clock / vm.clockSize, wants.date / vm.dateSize, wants.event / vm.eventSize, wants.sleep)).toInt()
+                val refColumn = (if (known) ref else 0).coerceAtMost(avail - if (mediaShown) card + gap else 0)
+                val start = edge + ((avail - refColumn - if (mediaShown) card + gap else 0) / 2f).roundToInt()
+                val columnCenter = start + refColumn / 2f
+                val cardCenter = start + refColumn + gap + cardWidth / 2f
+                val near = MinEdge.roundToPx()
+                val apart = MinGap.roundToPx()
+                fun place(center: Float, size: Int, low: Int, high: Int) = (center - size / 2f).roundToInt().coerceAtMost(high - size).coerceAtLeast(low)
+                val columnWant = if (known) ceil(maxOf(wants.clock, wants.date, wants.event, wants.sleep)).toInt() + 2 else Int.MAX_VALUE
+                val columnGrows = !known || columnWant > ref + 2 && columnWant.toFloat() / (ref + 2) >= max(vm.mediaSize, vm.artSize)
+                val cardSlot = measurables.getOrNull(1)
+                val column: Placeable
+                val slot: Placeable?
+                val columnX: Int
+                val slotX: Int
+                if (cardSlot == null) {
+                    column = measurables[0].measure(Constraints(maxWidth = (rail - near).coerceAtLeast(0)))
+                    columnX = place(columnCenter, column.width, near, rail)
+                    slot = null
+                    slotX = 0
+                } else if (columnGrows) {
+                    slot = cardSlot.measure(Constraints(maxWidth = (rail - near).coerceAtLeast(0)))
+                    slotX = place(cardCenter, slot.width, near, rail)
+                    column = measurables[0].measure(Constraints(maxWidth = (slotX - apart - near).coerceAtLeast(0)))
+                    columnX = place(columnCenter, column.width, near, slotX - apart)
+                } else {
+                    column = measurables[0].measure(Constraints(maxWidth = (rail - near).coerceAtLeast(0)))
+                    columnX = place(columnCenter, column.width, near, rail)
+                    slot = cardSlot.measure(Constraints(maxWidth = (rail - columnX - column.width - apart).coerceAtLeast(0)))
+                    slotX = place(cardCenter, slot.width, columnX + column.width + apart, rail)
                 }
-                MediaSlot(vm, media, horizontal = true) { CompactMediaCard(vm, it, onWidgetMenu, columnHeight, clockInkTop, bottomGap) }
+                layout(width, max(column.height, slot?.height ?: 0)) {
+                    column.place(columnX, 0)
+                    slot?.place(slotX, 0)
+                }
             }
         } else {
             Column(Modifier.padding(end = RailTouchWidth + RailEdgeGap)) {
-                Clock(vm, onWidgetMenu, scale = 1f, trim = false)
-                InfoLine(vm, onWidgetMenu, compact = false)
-                vm.event?.let { EventLine(vm, it, onWidgetMenu, compact = false) }
-                MediaSlot(vm, media, horizontal = false) { MediaCard(vm, it, onWidgetMenu) }
+                Box(Modifier.framed(editing, WidgetPart.CLOCK, inset)) { Clock(vm, onWidgetMenu, scale = vm.clockSize, trim = false, onFit = { editing.report(WidgetPart.CLOCK, vm.clockSize, it) }) }
+                if (vm.sleeping) SleepLine(compact = false)
+                Box(Modifier.framed(editing, WidgetPart.DATE, inset)) { InfoLine(vm, onWidgetMenu, compact = false, onFit = { editing.report(WidgetPart.DATE, vm.dateSize, it) }) }
+                vm.event?.let { Box(Modifier.framed(editing, WidgetPart.EVENT, inset)) { EventLine(vm, it, onWidgetMenu, compact = false, onFit = { r -> editing.report(WidgetPart.EVENT, vm.eventSize, r) }) } }
+                MediaSlot(vm, media, horizontal = false) { MediaCard(vm, it, onWidgetMenu, editing) }
             }
         }
         if (vm.showMedia && !vm.mediaAccess) MediaAccessHint()
@@ -507,6 +689,174 @@ private fun Widget(vm: LauncherViewModel, onWidgetMenu: () -> Unit) {
 }
 
 private const val MaxWidgetOffset = 320f
+
+private enum class WidgetPart { CLOCK, DATE, EVENT, MEDIA, ART }
+
+private class WidgetWants {
+    var clock by mutableFloatStateOf(0f)
+    var date by mutableFloatStateOf(0f)
+    var event by mutableFloatStateOf(0f)
+    var sleep by mutableFloatStateOf(0f)
+}
+
+private class WidgetFrames {
+    val parts = mutableMapOf<WidgetPart, Pair<LayoutCoordinates, Dp>>()
+    var column: LayoutCoordinates? = null
+    var tick by mutableIntStateOf(0)
+    var active by mutableStateOf<WidgetPart?>(null)
+    val fit = mutableStateMapOf<WidgetPart, Pair<Float, Float>>()
+}
+
+private fun WidgetFrames?.report(part: WidgetPart, wanted: Float, ratio: Float) {
+    this?.fit?.put(part, wanted to wanted * ratio)
+}
+
+private fun LauncherViewModel.sizeOf(part: WidgetPart) = when (part) {
+    WidgetPart.CLOCK -> clockSize
+    WidgetPart.DATE -> dateSize
+    WidgetPart.EVENT -> eventSize
+    WidgetPart.MEDIA -> mediaSize
+    WidgetPart.ART -> artSize
+}
+
+private fun LauncherViewModel.resize(part: WidgetPart, v: Float) = when (part) {
+    WidgetPart.CLOCK -> resizeClock(v)
+    WidgetPart.DATE -> resizeDate(v)
+    WidgetPart.EVENT -> resizeEvent(v)
+    WidgetPart.MEDIA -> resizeMedia(v)
+    WidgetPart.ART -> resizeArt(v)
+}
+
+private fun Modifier.framed(frames: WidgetFrames?, part: WidgetPart, inset: Dp = 0.dp): Modifier =
+    if (frames == null) this else onGloballyPositioned {
+        frames.parts[part] = it to inset
+        frames.tick++
+    }
+
+private class FrameBox(val part: WidgetPart, val topLeft: Offset, val size: Size) {
+    val corner get() = Offset(topLeft.x + size.width, topLeft.y + size.height)
+}
+
+private fun Density.frameBoxes(frames: WidgetFrames): List<FrameBox> {
+    val column = frames.column?.takeIf { it.isAttached } ?: return emptyList()
+    val out = FrameOutset.toPx()
+    return frames.parts.mapNotNull { (part, entry) ->
+        val (coords, inset) = entry
+        if (!coords.isAttached || coords.size.width == 0 || coords.size.height == 0) return@mapNotNull null
+        val x = inset.toPx()
+        val topLeft = column.localPositionOf(coords, Offset(x, 0f)) - Offset(out, out)
+        FrameBox(part, topLeft, Size(coords.size.width - 2 * x + 2 * out, coords.size.height + 2 * out))
+    }
+}
+
+@Composable
+private fun Modifier.resizeFrames(vm: LauncherViewModel, frames: WidgetFrames): Modifier {
+    val ink = LocalInk.current
+    val paper = paperColor()
+    val haptic = LocalHapticFeedback.current
+    val measurer = rememberTextMeasurer()
+    return onGloballyPositioned { frames.column = it }
+        .drawWithContent {
+            drawContent()
+            frames.tick
+            val radius = CornerRadius(8.dp.toPx())
+            frameBoxes(frames).forEach { box ->
+                drawRoundRect(ink.copy(alpha = 0.3f), box.topLeft, box.size, radius, Stroke(1.dp.toPx()))
+                drawCircle(paper, 7.dp.toPx(), box.corner)
+                drawCircle(ink, 7.dp.toPx(), box.corner, style = Stroke(1.5.dp.toPx()))
+                if (frames.active == box.part) {
+                    val label = measurer.measure("${(vm.sizeOf(box.part) * 100).roundToInt()} %", androidx.compose.ui.text.TextStyle(color = ink, fontSize = 12.sp))
+                    val pad = 6.dp.toPx()
+                    val origin = Offset(box.corner.x - label.size.width - 2 * pad - 12.dp.toPx(), box.corner.y - label.size.height - 2 * pad - 12.dp.toPx())
+                    drawRoundRect(paper, origin, Size(label.size.width + 2 * pad, label.size.height + 2 * pad), CornerRadius(label.size.height.toFloat()))
+                    drawText(label, topLeft = origin + Offset(pad, pad))
+                }
+            }
+        }
+        .pointerInput(Unit) {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                val reach = HandleReach.toPx()
+                val box = frameBoxes(frames)
+                    .map { it to (it.corner - down.position).getDistance() }
+                    .filter { it.second <= reach }
+                    .minByOrNull { it.second }?.first ?: return@awaitEachGesture
+                down.consume()
+                val out = 2 * FrameOutset.toPx()
+                val start = vm.sizeOf(box.part)
+                val diagonal = Offset(box.size.width - out, box.size.height - out)
+                val length = diagonal.getDistance()
+                var total = Offset.Zero
+                var ceiling = MaxPartSize
+                fun reached() {
+                    val (wanted, real) = frames.fit[box.part] ?: return
+                    if (real < wanted - 0.01f) ceiling = min(ceiling, max(start.coerceAtMost(1f), floor((real + 0.001f) * 20f) / 20f))
+                }
+                frames.active = box.part
+                while (true) {
+                    val change = awaitPointerEvent(PointerEventPass.Initial).changes.firstOrNull { it.id == down.id } ?: break
+                    total += change.positionChangeIgnoreConsumed()
+                    change.consume()
+                    reached()
+                    if (!change.pressed) break
+                    val along = (total.x * diagonal.x + total.y * diagonal.y) / length
+                    val size = ((start * (1f + along / length)) * 20f).roundToInt().div(20f).coerceIn(0.7f, MaxPartSize).coerceAtMost(ceiling)
+                    if (size != vm.sizeOf(box.part)) {
+                        vm.resize(box.part, size)
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    }
+                }
+                if (vm.sizeOf(box.part) > ceiling) vm.resize(box.part, ceiling)
+                frames.active = null
+                vm.saveWidgetSizes()
+            }
+        }
+}
+
+private val FrameOutset = (-2).dp
+private val MinEdge = 4.dp
+private val MinGap = 6.dp
+private const val MaxPartSize = 2f
+private val HandleReach = 24.dp
+private val CompactArtMin = 32.dp
+private val CompactControls = 98.dp
+
+
+private fun Modifier.swipeRight(key: Any, onSwipe: () -> Unit): Modifier = pointerInput(key) {
+    val trigger = 48.dp.toPx()
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false)
+        var total = Offset.Zero
+        var claimed = false
+        var opened = false
+        while (true) {
+            val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+            if (!change.pressed || (!claimed && change.isConsumed)) break
+            total += change.positionChangeIgnoreConsumed()
+            if (!claimed) {
+                if (total.getDistance() < viewConfiguration.touchSlop) continue
+                if (total.x < 2 * abs(total.y)) break
+                claimed = true
+            }
+            change.consume()
+            if (!opened && total.x > trigger) {
+                opened = true
+                onSwipe()
+            }
+        }
+    }
+}
+
+@Composable
+private fun SleepLine(compact: Boolean) {
+    Text(
+        "va dormir 😴",
+        color = LocalInk.current.copy(alpha = 0.85f),
+        fontSize = 15.sp,
+        softWrap = false,
+        modifier = Modifier.padding(horizontal = if (compact) 0.dp else 28.dp).padding(top = 4.dp),
+    )
+}
 
 private val TrimmedLine = androidx.compose.ui.text.TextStyle(
     lineHeightStyle = androidx.compose.ui.text.style.LineHeightStyle(
@@ -520,13 +870,21 @@ private fun MoveBar(vm: LauncherViewModel) {
     val ink = LocalInk.current
     val density = LocalDensity.current
     BackHandler { vm.finishMovingWidget() }
-    Box(Modifier.fillMaxWidth().height(48.dp), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxWidth().height(48.dp).pointerInput(Unit) { detectTapGestures { } }, contentAlignment = Alignment.Center) {
         Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(2.dp).background(ink.copy(alpha = 0.2f)))
         Row(horizontalArrangement = Arrangement.spacedBy(48.dp)) {
             Box(
-                Modifier.size(40.dp).shadow(4.dp, CircleShape).background(paperColor(), CircleShape).clickable { vm.moveWidget(0f) },
+                Modifier
+                    .height(40.dp)
+                    .shadow(4.dp, CircleShape)
+                    .background(paperColor(), CircleShape)
+                    .clickable {
+                        vm.moveWidget(0f)
+                        vm.resetWidgetSizes()
+                    }
+                    .padding(horizontal = 16.dp),
                 contentAlignment = Alignment.Center,
-            ) { Glyph(Modifier.size(18.dp)) { drawReset(it) } }
+            ) { Text("Par défaut", color = ink, fontSize = 14.sp) }
             Box(
                 Modifier
                     .size(40.dp)
@@ -562,9 +920,9 @@ private fun MediaSlot(vm: LauncherViewModel, media: MediaInfo?, horizontal: Bool
 }
 
 @Composable
-private fun Clock(vm: LauncherViewModel, onWidgetMenu: () -> Unit, scale: Float, trim: Boolean, onInkTop: (Float) -> Unit = {}) {
+private fun Clock(vm: LauncherViewModel, onWidgetMenu: () -> Unit, scale: Float, trim: Boolean, onWant: (Float) -> Unit = {}, onFit: (Float) -> Unit = {}, onInkTop: (Float) -> Unit = {}) {
     val context = LocalContext.current
-    val ink = LocalInk.current
+    val ink = LocalClockInk.current ?: LocalInk.current
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -582,7 +940,32 @@ private fun Clock(vm: LauncherViewModel, onWidgetMenu: () -> Unit, scale: Float,
         )
         .padding(horizontal = if (trim) 0.dp else 28.dp)
     val ink2 = { layout: TextLayoutResult -> onInkTop(inkTop(context, vm.clockStyle, layout)) }
-    when (vm.clockStyle) {
+    if (vm.clockStyle.font != null) {
+        FittedClock(time, vm.clockStyle, scale, trim, modifier, onWant, onFit, ink2)
+        return
+    }
+    val measurer = rememberTextMeasurer()
+    val textStyle = LocalTextStyle.current
+    BoxWithConstraints(modifier) {
+        val (family, weight, size) = when (vm.clockStyle) {
+            ClockStyle.RELIEF -> Triple(BebasNeue, null, 104)
+            ClockStyle.BOLD -> Triple(BigShoulders, FontWeight.Black, 84)
+            else -> Triple(textStyle.fontFamily, FontWeight.ExtraLight, 66)
+        }
+        val shown = if (vm.clockStyle == ClockStyle.RELIEF) time.replace(":", "") else time
+        val width = measurer.measure(shown, textStyle.copy(fontFamily = family, fontWeight = weight, fontSize = size.sp * scale), softWrap = false).size.width
+        val fitted = if (constraints.hasBoundedWidth && width > constraints.maxWidth) scale * constraints.maxWidth / width else scale
+        SideEffect {
+            onWant(width.toFloat())
+            onFit(fitted / scale)
+        }
+        BuiltInClock(vm.clockStyle, time, fitted, trim, ink, ink2)
+    }
+}
+
+@Composable
+private fun BuiltInClock(style: ClockStyle, time: String, scale: Float, trim: Boolean, ink: Color, ink2: (TextLayoutResult) -> Unit) {
+    when (style) {
         ClockStyle.RELIEF -> Text(
             time.replace(":", ""),
             fontFamily = BebasNeue,
@@ -594,9 +977,8 @@ private fun Clock(vm: LauncherViewModel, onWidgetMenu: () -> Unit, scale: Float,
                 shadow = androidx.compose.ui.graphics.Shadow(ink.copy(alpha = 0.35f), Offset(6f, 6f), 10f),
             ),
             onTextLayout = ink2,
-            modifier = modifier,
         )
-        ClockStyle.BOLD -> Text(time, color = ink, fontFamily = BigShoulders, fontWeight = FontWeight.Black, fontSize = 84.sp * scale, lineHeight = 84.sp * scale, softWrap = false, style = if (trim) TrimmedLine else androidx.compose.ui.text.TextStyle.Default, onTextLayout = ink2, modifier = modifier)
+        ClockStyle.BOLD -> Text(time, color = ink, fontFamily = BigShoulders, fontWeight = FontWeight.Black, fontSize = 84.sp * scale, lineHeight = 84.sp * scale, softWrap = false, style = if (trim) TrimmedLine else androidx.compose.ui.text.TextStyle.Default, onTextLayout = ink2)
         ClockStyle.THIN -> Text(
             time,
             color = ink,
@@ -605,9 +987,8 @@ private fun Clock(vm: LauncherViewModel, onWidgetMenu: () -> Unit, scale: Float,
             softWrap = false,
             style = if (trim) TrimmedLine.copy(lineHeight = 66.sp * scale) else androidx.compose.ui.text.TextStyle.Default,
             onTextLayout = ink2,
-            modifier = modifier,
         )
-        else -> FittedClock(time, vm.clockStyle, scale, trim, modifier, ink2)
+        else -> {}
     }
 }
 
@@ -631,8 +1012,8 @@ private fun inkTop(context: Context, style: ClockStyle, layout: TextLayoutResult
 }
 
 @Composable
-private fun FittedClock(time: String, style: ClockStyle, scale: Float, trim: Boolean, modifier: Modifier, onTextLayout: (TextLayoutResult) -> Unit) {
-    val ink = LocalInk.current
+private fun FittedClock(time: String, style: ClockStyle, scale: Float, trim: Boolean, modifier: Modifier, onWant: (Float) -> Unit, onFit: (Float) -> Unit, onTextLayout: (TextLayoutResult) -> Unit) {
+    val ink = LocalClockInk.current ?: LocalInk.current
     val family = remember(style) { FontFamily(Font(style.font!!)) }
     val measurer = rememberTextMeasurer()
     BoxWithConstraints(modifier) {
@@ -641,15 +1022,22 @@ private fun FittedClock(time: String, style: ClockStyle, scale: Float, trim: Boo
             .copy(fontFamily = family, fontSize = wanted, lineHeight = wanted)
         val width = measurer.measure(time, base, softWrap = false).size.width
         val fit = if (width > constraints.maxWidth) wanted * (constraints.maxWidth.toFloat() / width) else wanted
+        SideEffect {
+            onWant(width.toFloat())
+            onFit(fit.value / wanted.value)
+        }
         Text(time, color = ink, softWrap = false, maxLines = 1, style = base.copy(fontSize = fit, lineHeight = fit), onTextLayout = onTextLayout)
     }
 }
 
 @Composable
-private fun InfoLine(vm: LauncherViewModel, onWidgetMenu: () -> Unit, compact: Boolean, onBaselineGap: (Float) -> Unit = {}) {
+private fun InfoLine(vm: LauncherViewModel, onWidgetMenu: () -> Unit, compact: Boolean, onWant: (Float) -> Unit = {}, onFit: (Float) -> Unit = {}, onBaselineGap: (Float) -> Unit = {}) {
     val context = LocalContext.current
     val ink = LocalInk.current
     val battery = rememberBattery()
+    val density = LocalDensity.current
+    val measurer = rememberTextMeasurer()
+    val textStyle = LocalTextStyle.current
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     LaunchedEffect(Unit) {
         while (true) {
@@ -657,70 +1045,102 @@ private fun InfoLine(vm: LauncherViewModel, onWidgetMenu: () -> Unit, compact: B
             delay(60_000 - now % 60_000)
         }
     }
-    Row(
-        Modifier
-            .padding(horizontal = if (compact) 0.dp else 28.dp)
-            .padding(top = 6.dp, bottom = 4.dp)
-            .combinedClickable(
-                onClick = {
-                    context.startActivity(
-                        Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_CALENDAR).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    )
-                },
-                onLongClick = onWidgetMenu,
-            ),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            SimpleDateFormat("EEE d MMM", Locale.getDefault()).format(Date(now)),
-            color = ink,
-            fontSize = 15.sp,
-            softWrap = false,
-            onTextLayout = { onBaselineGap(it.size.height - it.lastBaseline) },
-        )
-        if (vm.showBattery && battery != null) {
-            Spacer(Modifier.width(10.dp))
-            if (battery.second) Glyph(Modifier.size(12.dp)) { drawBolt(it) }
-            Text(" ${battery.first}%", color = ink, fontSize = 15.sp, softWrap = false)
+    val date = SimpleDateFormat("EEE d MMM", Locale.getDefault()).format(Date(now))
+    val shownBattery = battery?.takeIf { vm.showBattery }
+    BoxWithConstraints {
+        val wanted = vm.dateSize
+        val needed = with(density) {
+            measurer.measure(date, textStyle.copy(fontSize = 15.sp * wanted), softWrap = false).size.width +
+                if (shownBattery != null) {
+                    measurer.measure(" ${shownBattery.first}%", textStyle.copy(fontSize = 15.sp * wanted), softWrap = false).size.width +
+                        (10.dp * wanted).roundToPx() + if (shownBattery.second) (12.dp * wanted).roundToPx() else 0
+                } else 0
+        }.toFloat()
+        SideEffect { onWant(needed) }
+        val room = constraints.maxWidth - with(density) { (if (compact) 0.dp else 56.dp).toPx() }
+        val s = if (constraints.hasBoundedWidth && needed > room) wanted * room / needed else wanted
+        SideEffect { onFit(s / wanted) }
+        Row(
+            Modifier
+                .padding(horizontal = if (compact) 0.dp else 28.dp)
+                .padding(top = 6.dp * s, bottom = 4.dp * s)
+                .combinedClickable(
+                    onClick = {
+                        context.startActivity(
+                            Intent.makeMainSelectorActivity(Intent.ACTION_MAIN, Intent.CATEGORY_APP_CALENDAR).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        )
+                    },
+                    onLongClick = onWidgetMenu,
+                ),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                date,
+                color = ink,
+                fontSize = 15.sp * s,
+                softWrap = false,
+                onTextLayout = { onBaselineGap(it.size.height - it.lastBaseline) },
+            )
+            if (shownBattery != null) {
+                Spacer(Modifier.width(10.dp * s))
+                if (shownBattery.second) Glyph(Modifier.size(12.dp * s)) { drawBolt(it) }
+                Text(" ${shownBattery.first}%", color = ink, fontSize = 15.sp * s, softWrap = false)
+            }
         }
     }
 }
 
 @Composable
-private fun EventLine(vm: LauncherViewModel, e: EventInfo, onWidgetMenu: () -> Unit, compact: Boolean, onBaselineGap: (Float) -> Unit = {}) {
+private fun EventLine(vm: LauncherViewModel, e: EventInfo, onWidgetMenu: () -> Unit, compact: Boolean, onWant: (Float) -> Unit = {}, onFit: (Float) -> Unit = {}, onBaselineGap: (Float) -> Unit = {}) {
     val ink = LocalInk.current
     val fmt = SimpleDateFormat("HH:mm", Locale.getDefault())
     val time = (if (e.allDay) "Toute la journée" else "${fmt.format(Date(e.begin))}–${fmt.format(Date(e.end))}") +
         if (e.more > 0) " +${e.more}" else ""
-    if (compact) {
-        Column(
-            Modifier
-                .combinedClickable(onClick = { vm.openEvent(e) }, onLongClick = onWidgetMenu)
-                .padding(top = 8.dp, bottom = 4.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Text(e.title, color = ink, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Spacer(Modifier.height(2.dp))
-            Text(
-                time,
-                color = ink.copy(alpha = 0.7f),
-                fontSize = 14.sp,
-                maxLines = 1,
-                softWrap = false,
-                onTextLayout = { onBaselineGap(it.size.height - it.lastBaseline) },
-            )
+    val measurer = rememberTextMeasurer()
+    val textStyle = LocalTextStyle.current
+    val density = LocalDensity.current
+    BoxWithConstraints {
+        val wanted = vm.eventSize
+        val needed = if (compact) {
+            measurer.measure(time, textStyle.copy(fontSize = 14.sp * wanted), softWrap = false).size.width.toFloat()
+        } else {
+            measurer.measure(" · $time", textStyle.copy(fontSize = 15.sp * wanted), softWrap = false).size.width.toFloat()
         }
-    } else {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .combinedClickable(onClick = { vm.openEvent(e) }, onLongClick = onWidgetMenu)
-                .padding(horizontal = 28.dp)
-                .padding(top = 8.dp, bottom = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(e.title, color = ink, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
-            Text(" · $time", color = ink, fontSize = 15.sp, maxLines = 1, softWrap = false)
+        val room = constraints.maxWidth - with(density) { (if (compact) 0.dp else 56.dp).toPx() }
+        val s = if (constraints.hasBoundedWidth && needed > room) wanted * room / needed else wanted
+        SideEffect { onFit(s / wanted) }
+        if (compact) {
+            val title = measurer.measure(e.title, textStyle.copy(fontSize = 15.sp * wanted), softWrap = false).size.width.toFloat()
+            SideEffect { onWant(max(title, needed)) }
+            Column(
+                Modifier
+                    .combinedClickable(onClick = { vm.openEvent(e) }, onLongClick = onWidgetMenu)
+                    .padding(top = 8.dp * s, bottom = 4.dp * s),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(e.title, color = ink, fontSize = 15.sp * s, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Spacer(Modifier.height(2.dp * s))
+                Text(
+                    time,
+                    color = ink.copy(alpha = 0.7f),
+                    fontSize = 14.sp * s,
+                    maxLines = 1,
+                    softWrap = false,
+                    onTextLayout = { onBaselineGap(it.size.height - it.lastBaseline) },
+                )
+            }
+        } else {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .combinedClickable(onClick = { vm.openEvent(e) }, onLongClick = onWidgetMenu)
+                    .padding(horizontal = 28.dp)
+                    .padding(top = 8.dp * s, bottom = 4.dp * s),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(e.title, color = ink, fontSize = 15.sp * s, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                Text(" · $time", color = ink, fontSize = 15.sp * s, maxLines = 1, softWrap = false)
+            }
         }
     }
 }
@@ -748,46 +1168,65 @@ fun notificationAccessIntent(context: Context): Intent =
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
 @Composable
-private fun MediaCard(vm: LauncherViewModel, media: MediaInfo, onWidgetMenu: () -> Unit) {
+private fun MediaCard(vm: LauncherViewModel, media: MediaInfo, onWidgetMenu: () -> Unit, frames: WidgetFrames?) {
     val ink = LocalInk.current
+    val s = vm.mediaSize
     Row(
         Modifier
             .fillMaxWidth()
             .combinedClickable(onClick = vm::openMediaApp, onLongClick = onWidgetMenu)
-            .padding(horizontal = 28.dp, vertical = 10.dp),
+            .padding(horizontal = 28.dp, vertical = 10.dp * s),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        AlbumArt(media, Modifier.size(76.dp))
-        Column(Modifier.weight(1f).padding(start = 18.dp)) {
-            Text(media.title, color = ink, fontSize = 15.sp, maxLines = 1, modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE))
-            Spacer(Modifier.height(2.dp))
-            Text(media.artist, color = ink.copy(alpha = 0.7f), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Spacer(Modifier.height(10.dp))
-            MediaControls(vm, media, play = 42.dp, skip = 36.dp, gap = 12.dp)
+        AlbumArt(media, Modifier.framed(frames, WidgetPart.ART).size(76.dp * vm.artSize))
+        Column(Modifier.weight(1f).padding(start = 18.dp * s).framed(frames, WidgetPart.MEDIA)) {
+            Text(media.title, color = ink, fontSize = 15.sp * s, maxLines = 1, modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE))
+            Spacer(Modifier.height(2.dp * s))
+            Text(media.artist, color = ink.copy(alpha = 0.7f), fontSize = 13.sp * s, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Spacer(Modifier.height(10.dp * s))
+            MediaControls(vm, media, play = 42.dp * s, skip = 36.dp * s, gap = 12.dp * s, glyph = 16.dp * s)
         }
     }
 }
 
 @Composable
-private fun CompactMediaCard(vm: LauncherViewModel, media: MediaInfo, onWidgetMenu: () -> Unit, heightPx: Int, topPx: Float, bottomPx: Float) {
+private fun CompactMediaCard(vm: LauncherViewModel, media: MediaInfo, onWidgetMenu: () -> Unit, heightPx: Int, topPx: Float, bottomPx: Float, frames: WidgetFrames?) {
     val ink = LocalInk.current
     val density = LocalDensity.current
     val height = with(density) { heightPx.toDp() }
-    Column(
-        Modifier
-            .width(120.dp)
-            .then(if (heightPx > 0) Modifier.height(height) else Modifier)
-            .combinedClickable(onClick = vm::openMediaApp, onLongClick = onWidgetMenu)
-            .padding(top = with(density) { topPx.toDp() }, bottom = with(density) { bottomPx.toDp() }),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.SpaceBetween,
-    ) {
-        AlbumArt(media, Modifier.weight(1f, fill = false).aspectRatio(1f, matchHeightConstraintsFirst = true))
-        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            Spacer(Modifier.height(8.dp))
-            Text(media.title, color = ink, fontSize = 13.sp, maxLines = 1, modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE))
-            Spacer(Modifier.height(6.dp))
-            MediaControls(vm, media, play = 34.dp, skip = 30.dp, gap = 2.dp)
+    val titleHeight = with(density) { rememberTextMeasurer().measure("Ag", LocalTextStyle.current.copy(fontSize = 13.sp)).size.height.toDp() }
+    val block = 48.dp + titleHeight
+    val room = height - with(density) { (topPx + bottomPx).toDp() }
+    BoxWithConstraints {
+        val width = min(120.dp * max(vm.mediaSize, vm.artSize), maxWidth)
+        val known = heightPx > 0
+        val base = if (known) min(1f, (room - CompactArtMin) / block).coerceAtLeast(0.4f) else 1f
+        val s = min(vm.mediaSize * base, width / CompactControls)
+        val baseArt = if (known) min(room - block * base, 120.dp).coerceAtLeast(0.dp) else 120.dp
+        val art = min(baseArt * vm.artSize, width)
+        val needed = with(density) { (topPx + bottomPx).toDp() } + art + block * s
+        SideEffect {
+            frames.report(WidgetPart.MEDIA, vm.mediaSize, s / (vm.mediaSize * base))
+            if (baseArt > 0.dp) frames.report(WidgetPart.ART, vm.artSize, art / (baseArt * vm.artSize))
+        }
+        Column(
+            Modifier
+                .width(width)
+                .then(if (known) Modifier.height(max(height, needed)) else Modifier)
+                .combinedClickable(onClick = vm::openMediaApp, onLongClick = onWidgetMenu)
+                .padding(top = with(density) { topPx.toDp() }, bottom = with(density) { bottomPx.toDp() }),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.SpaceBetween,
+        ) {
+            AlbumArt(media, Modifier.framed(frames, WidgetPart.ART).weight(1f, fill = false).sizeIn(maxWidth = art, maxHeight = art).aspectRatio(1f, matchHeightConstraintsFirst = true))
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Spacer(Modifier.height(8.dp * s))
+                Column(Modifier.framed(frames, WidgetPart.MEDIA), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(media.title, color = ink, fontSize = 13.sp * s, maxLines = 1, modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE))
+                    Spacer(Modifier.height(6.dp * s))
+                    MediaControls(vm, media, play = 34.dp * s, skip = 30.dp * s, gap = 2.dp * s, glyph = 16.dp * s)
+                }
+            }
         }
     }
 }
@@ -805,10 +1244,10 @@ private fun AlbumArt(media: MediaInfo, modifier: Modifier) {
 }
 
 @Composable
-private fun MediaControls(vm: LauncherViewModel, media: MediaInfo, play: Dp, skip: Dp, gap: Dp) {
+private fun MediaControls(vm: LauncherViewModel, media: MediaInfo, play: Dp, skip: Dp, gap: Dp, glyph: Dp) {
     val ink = LocalInk.current
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(gap)) {
-        MediaButton(Modifier.size(skip), vm::mediaPrevious) { drawSkip(it, forward = false) }
+        MediaButton(Modifier.size(skip), glyph, vm::mediaPrevious) { drawSkip(it, forward = false) }
         Box(
             Modifier
                 .size(play)
@@ -819,7 +1258,7 @@ private fun MediaControls(vm: LauncherViewModel, media: MediaInfo, play: Dp, ski
         ) {
             Glyph(Modifier.size(play * 0.38f)) { if (media.playing) drawPause(it) else drawPlay(it) }
         }
-        MediaButton(Modifier.size(skip), vm::mediaNext) { drawSkip(it, forward = true) }
+        MediaButton(Modifier.size(skip), glyph, vm::mediaNext) { drawSkip(it, forward = true) }
     }
 }
 
@@ -856,9 +1295,9 @@ private fun SwipeToDismiss(onDismiss: () -> Unit, content: @Composable () -> Uni
 }
 
 @Composable
-private fun MediaButton(modifier: Modifier, onClick: () -> Unit, draw: DrawScope.(Color) -> Unit) {
+private fun MediaButton(modifier: Modifier, glyph: Dp, onClick: () -> Unit, draw: DrawScope.(Color) -> Unit) {
     Box(modifier.clip(CircleShape).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
-        Glyph(Modifier.size(16.dp), draw)
+        Glyph(Modifier.size(glyph), draw)
     }
 }
 

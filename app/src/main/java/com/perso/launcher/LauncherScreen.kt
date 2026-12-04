@@ -1,10 +1,14 @@
 package com.perso.launcher
 
+import androidx.compose.foundation.isSystemInDarkTheme
 import android.Manifest
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
+import androidx.compose.ui.layout.ContentScale
 import androidx.activity.compose.BackHandler
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -15,6 +19,10 @@ import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.ui.layout.Layout
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -194,12 +202,6 @@ fun paperColor(): Color = if (LocalInk.current.luminance() >= 0.5f) Color(0xFF11
 fun LauncherScreen(vm: LauncherViewModel) {
     val ink = vm.inkColor
     val view = LocalView.current
-    LaunchedEffect(vm.inkIsDark) {
-        WindowCompat.getInsetsController((view.context as Activity).window, view).run {
-            isAppearanceLightStatusBars = vm.inkIsDark
-            isAppearanceLightNavigationBars = vm.inkIsDark
-        }
-    }
     val calendarPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { vm.refreshEvent() }
     LaunchedEffect(Unit) {
         if (vm.shouldAskCalendar()) {
@@ -241,6 +243,26 @@ fun LauncherScreen(vm: LauncherViewModel) {
             var categoryFor by remember { mutableStateOf<AppEntry?>(null) }
             var widgetMenuOpen by remember { mutableStateOf(false) }
             var backupOpen by remember { mutableStateOf(false) }
+            val covered = vm.drawerOpen || vm.editingFavorites || vm.editingFolder != null || settingsOpen ||
+                vm.editingMusic || vm.pickingIconFor != null || vm.editingSleepApps
+            val systemDark = isSystemInDarkTheme()
+            val lightBars = when {
+                covered -> vm.inkIsDark
+                vm.cloudShown -> !systemDark
+                vm.sleeping -> false
+                else -> vm.inkIsDark
+            }
+            LaunchedEffect(vm.homePresses) {
+                settingsOpen = false
+                backupOpen = false
+                widgetMenuOpen = false
+            }
+            LaunchedEffect(lightBars) {
+                WindowCompat.getInsetsController((view.context as Activity).window, view).run {
+                    isAppearanceLightStatusBars = lightBars
+                    isAppearanceLightNavigationBars = lightBars
+                }
+            }
 
             BackHandler { }
             BackHandler(enabled = vm.drawerOpen) { vm.closeDrawer() }
@@ -254,6 +276,7 @@ fun LauncherScreen(vm: LauncherViewModel) {
                     ProvideTextStyle(listStyle) {
                         Home(
                             vm,
+                            covered = covered,
                             onAppMenu = { menuFor = it to null },
                             onFolderMenu = { folderMenuFor = it },
                             onSettings = { settingsOpen = true },
@@ -264,7 +287,7 @@ fun LauncherScreen(vm: LauncherViewModel) {
 
                 AnimatedVisibility(
                     visible = vm.drawerOpen,
-                    enter = slideInVertically { it / 3 } + fadeIn(),
+                    enter = slideInVertically(tween(220)) { it / 8 } + fadeIn(tween(160)),
                     exit = slideOutVertically { it / 3 } + fadeOut(),
                 ) {
                     ProvideTextStyle(listStyle) {
@@ -279,6 +302,8 @@ fun LauncherScreen(vm: LauncherViewModel) {
                 ProvideTextStyle(listStyle) {
                     FolderPopup(vm, onAppMenu = { app, folderId -> menuFor = app to folderId }, onFolderMenu = { folderMenuFor = it })
                 }
+
+                AppPopupCard(vm)
 
                 val editing = vm.editingFolder
                 AnimatedVisibility(visible = editing != null, enter = fadeIn(), exit = fadeOut()) {
@@ -317,6 +342,20 @@ fun LauncherScreen(vm: LauncherViewModel) {
                             vm.updateShowEvent(true)
                             if (!vm.hasCalendarPermission()) calendarPermission.launch(Manifest.permission.READ_CALENDAR)
                         },
+                    )
+                }
+
+                AnimatedVisibility(visible = vm.editingSleepApps, enter = fadeIn(), exit = fadeOut()) {
+                    PickerScreen(
+                        title = "Applis à cacher",
+                        onTitleClick = null,
+                        selectedTitle = "Cachées pendant le mode dodo",
+                        selected = vm.sleepApps.mapNotNull { key -> vm.drawerApps.firstOrNull { it.key == key } }.map { vm.appPick(it) },
+                        onReorder = vm::reorderSleepApps,
+                        onToggle = vm::toggleSleepApp,
+                        others = vm.drawerApps.filter { it.key !in vm.sleepApps }.map { vm.appPick(it) },
+                        onDone = { vm.editingSleepApps = false },
+                        alwaysShowSelectedTitle = true,
                     )
                 }
             }
@@ -665,12 +704,142 @@ private fun FolderPopup(vm: LauncherViewModel, onAppMenu: (AppEntry, String) -> 
 }
 
 @Composable
+private fun AppPopupCard(vm: LauncherViewModel) {
+    val open = vm.appPopup
+    var shown by remember { mutableStateOf(open) }
+    if (open != null) shown = open
+    val density = LocalDensity.current
+    val ink = LocalInk.current
+
+    BackHandler(enabled = open != null) { vm.closeAppPopup() }
+
+    if (open != null) {
+        Box(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { vm.closeAppPopup() } })
+    }
+
+    val current = shown ?: return
+    val app = current.app
+    val margin = with(density) { 8.dp.toPx() }
+    val top = WindowInsets.statusBars.getTop(density).toFloat()
+    val bottom = WindowInsets.navigationBars.getBottom(density).toFloat()
+    var above by remember { mutableStateOf(true) }
+
+    Layout(
+        content = {
+            AnimatedVisibility(
+                visible = open != null,
+                enter = fadeIn(tween(150)) + scaleIn(tween(150), initialScale = 0.85f, transformOrigin = TransformOrigin(0.2f, if (above) 1f else 0f)),
+                exit = fadeOut(tween(200)) + scaleOut(tween(200), targetScale = 0.9f, transformOrigin = TransformOrigin(0.2f, if (above) 1f else 0f)),
+            ) {
+                Column(
+                    Modifier
+                        .shadow(8.dp, RoundedCornerShape(24.dp))
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(if (ink.luminance() >= 0.5f) Color(0xFF222222) else Color(0xFFEDEDED))
+                        .pointerInput(Unit) { detectTapGestures { } }
+                        .verticalScroll(rememberScrollState())
+                        .padding(vertical = 10.dp),
+                ) {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .clickable { vm.launchFromPopup(app) }
+                            .padding(horizontal = 24.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        AppIcon(app, vm.iconStyle, 24.dp)
+                        if (vm.iconStyle != IconStyle.NONE) Spacer(Modifier.width(16.dp))
+                        Text(app.label, color = ink, fontSize = 18.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                        Glyph(Modifier.size(16.dp)) { drawArrowOut(it) }
+                    }
+                    if (current.shortcuts.isEmpty() && current.notifications.isEmpty()) {
+                        Text(
+                            "Pas de raccourci ni de notif",
+                            color = ink.copy(alpha = 0.6f),
+                            fontSize = 14.sp,
+                            modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
+                        )
+                    }
+                    if (current.shortcuts.isNotEmpty()) PopupLabel("Raccourcis")
+                    current.shortcuts.forEach { shortcut ->
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clickable { vm.openShortcut(shortcut) }
+                                .padding(horizontal = 24.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            val icon = shortcut.icon
+                            if (vm.iconStyle != IconStyle.NONE) {
+                                Box(Modifier.size(22.dp), contentAlignment = Alignment.Center) {
+                                    if (icon != null) {
+                                        Image(icon, null, Modifier.size(22.dp), colorFilter = if (vm.iconStyle == IconStyle.COLOR) null else Grayscale)
+                                    }
+                                }
+                                Spacer(Modifier.width(18.dp))
+                            }
+                            Text(shortcut.label, color = ink, fontSize = 16.sp, fontWeight = FontWeight.Light, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                    if (current.notifications.isNotEmpty()) PopupLabel("Notifications")
+                    current.notifications.forEach { n ->
+                        Column(
+                            Modifier
+                                .fillMaxWidth()
+                                .clickable { vm.openNotification(app, n) }
+                                .padding(horizontal = 24.dp, vertical = 8.dp),
+                        ) {
+                            if (n.title.isNotBlank()) Text(n.title, color = ink, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (n.text.isNotBlank()) {
+                                Text(n.text, color = ink.copy(alpha = 0.7f), fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+                }
+            }
+        },
+    ) { measurables, constraints ->
+        val anchor = current.anchor
+        val width = (anchor.width - 2 * margin).roundToInt().coerceIn(0, constraints.maxWidth)
+        val maxHeight = (constraints.maxHeight - top - bottom - 2 * margin).roundToInt().coerceAtLeast(0)
+        val card = measurables.firstOrNull()?.measure(constraints.copy(minWidth = width, maxWidth = width, minHeight = 0, maxHeight = maxHeight))
+            ?: return@Layout layout(constraints.maxWidth, constraints.maxHeight) {}
+        val fitsAbove = anchor.top - margin - card.height >= top
+        above = fitsAbove
+        val y = if (fitsAbove) anchor.top - margin - card.height else anchor.bottom + margin
+        val clamped = y.coerceIn(top, (constraints.maxHeight - bottom - card.height).coerceAtLeast(top))
+        layout(constraints.maxWidth, constraints.maxHeight) {
+            card.place((anchor.left + margin).roundToInt(), clamped.roundToInt())
+        }
+    }
+}
+
+@Composable
+private fun PopupLabel(text: String) {
+    Text(
+        text,
+        color = LocalInk.current.copy(alpha = 0.55f),
+        fontSize = 13.sp,
+        modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 10.dp, bottom = 2.dp),
+    )
+}
+
+@Composable
 private fun Drawer(vm: LauncherViewModel, onLongPress: (AppEntry) -> Unit, onFolderMenu: (String) -> Unit) {
     val keyboard = LocalSoftwareKeyboardController.current
     val focus = remember { FocusRequester() }
     val threshold = with(LocalDensity.current) { 90.dp.toPx() }
     val ink = LocalInk.current
     val searching = vm.query.isNotBlank()
+    val context = LocalContext.current
+    val typed = vm.query.trim()
+    val computed = remember(typed, vm.smartCalc) { if (vm.smartCalc) calculate(typed) ?: convert(typed) else null }
+    val actions = remember(typed, vm.smartActions) { if (vm.smartActions) quickActions(typed) else emptyList() }
+    val contacts by produceState(emptyList<ContactHit>(), typed, vm.smartContacts, vm.contactsAccess) {
+        value = if (vm.smartContacts && vm.contactsAccess && typed.isNotEmpty()) withContext(Dispatchers.IO) { vm.findContacts(typed) } else emptyList()
+    }
+    val contactsPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { vm.refreshContactsAccess() }
+    val showIcons = vm.iconStyle != IconStyle.NONE
 
     LaunchedEffect(Unit) { if (vm.drawerFocusSearch) focus.requestFocus() }
     DisposableEffect(Unit) { onDispose { keyboard?.hide() } }
@@ -731,6 +900,57 @@ private fun Drawer(vm: LauncherViewModel, onLongPress: (AppEntry) -> Unit, onFol
                     SuggestionRow(app, reason, vm.iconStyle, onClick = { vm.launchFromSearch(app) }, onLongClick = { onLongPress(app) })
                 }
             } else {
+                computed?.let { result ->
+                    item(key = "smart:computed") {
+                        ItemRow(result.label, showIcons, big = false, onClick = { vm.copy(result.copy) }, onLongClick = null) {
+                            Glyph(Modifier.size(it)) { c -> drawEquals(c) }
+                        }
+                    }
+                }
+                items(actions, key = { "smart:" + it.javaClass.simpleName }) { action ->
+                    when (action) {
+                        is QuickAction.Call -> ItemRow("Appeler ${action.number}", showIcons, big = false, onClick = { vm.dial(action.number) }, onLongClick = null) {
+                            Glyph(Modifier.size(it)) { c -> drawPhone(c) }
+                        }
+                        is QuickAction.Sms -> ItemRow("Envoyer un SMS", showIcons, big = false, onClick = { vm.sms(action.number) }, onLongClick = null) {
+                            Glyph(Modifier.size(it)) { c -> drawMessage(c) }
+                        }
+                        is QuickAction.Timer -> ItemRow("Minuteur de ${action.label}", showIcons, big = false, onClick = { vm.startTimer(action.seconds) }, onLongClick = null) {
+                            Glyph(Modifier.size(it)) { c -> drawHourglass(c) }
+                        }
+                        is QuickAction.Alarm -> ItemRow(
+                            "Réveil à %dh%02d".format(action.hour, action.minute), showIcons, big = false,
+                            onClick = { vm.setAlarm(action.hour, action.minute) }, onLongClick = null,
+                        ) {
+                            Glyph(Modifier.size(it)) { c -> drawClockFace(c) }
+                        }
+                    }
+                }
+                if (vm.smartContacts && !vm.contactsAccess && vm.query.any { it.isLetter() }) {
+                    item(key = "smart:contacts") {
+                        ItemRow(
+                            "Chercher aussi dans tes contacts", showIcons, big = false,
+                            onClick = {
+                                val activity = context as Activity
+                                if (vm.contactsAsked && !activity.shouldShowRequestPermissionRationale(Manifest.permission.READ_CONTACTS)) {
+                                    context.startActivity(
+                                        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null))
+                                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    )
+                                } else {
+                                    vm.markContactsAsked()
+                                    contactsPermission.launch(Manifest.permission.READ_CONTACTS)
+                                }
+                            },
+                            onLongClick = null,
+                        ) { Glyph(Modifier.size(it)) { c -> drawMagnifier(c) } }
+                    }
+                }
+                items(contacts, key = { "contact:" + it.uri }) { contact ->
+                    ItemRow(contact.name, showIcons, big = false, onClick = { vm.openContact(contact) }, onLongClick = null) { size ->
+                        ContactPhoto(contact, size)
+                    }
+                }
                 items(vm.searchResults, key = { it.key }) { app ->
                     AppRow(app, vm.iconStyle, big = false, onClick = { vm.launchFromSearch(app) }, onLongClick = { onLongPress(app) })
                 }
@@ -742,6 +962,19 @@ private fun Drawer(vm: LauncherViewModel, onLongPress: (AppEntry) -> Unit, onFol
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun ContactPhoto(contact: ContactHit, size: Dp) {
+    val ink = LocalInk.current
+    val photo = contact.photo
+    if (photo != null) {
+        Image(photo, null, Modifier.size(size).clip(CircleShape), contentScale = ContentScale.Crop)
+    } else {
+        Box(Modifier.size(size).background(ink.copy(alpha = 0.15f), CircleShape), contentAlignment = Alignment.Center) {
+            Text(contact.name.take(1).uppercase(), color = ink, fontSize = 13.sp)
         }
     }
 }
@@ -1243,7 +1476,7 @@ private fun WidgetSheet(vm: LauncherViewModel, onDone: () -> Unit, onEditFavorit
             icon = glyph { drawCalendar(it) },
             trailing = { Switch(checked = eventOn, onCheckedChange = { if (it) onEnableEvent() else vm.updateShowEvent(false) }) },
         ) { if (!eventOn) onEnableEvent() else vm.updateShowEvent(false) }
-        MenuCard("Déplacer le widget", icon = glyph { drawUpDown(it) }) { vm.startMovingWidget(); onDone() }
+        MenuCard("Modifier le widget", icon = glyph { drawUpDown(it) }) { vm.startMovingWidget(); onDone() }
         MenuCard(
             "Afficher le lecteur multimédia",
             "Pendant la lecture de musique",

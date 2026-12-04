@@ -7,6 +7,14 @@ import android.app.WallpaperColors
 import android.app.WallpaperManager
 import android.content.ComponentName
 import android.content.ContentValues
+import android.app.Notification
+import android.app.PendingIntent
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.pm.ShortcutInfo
+import android.graphics.BitmapFactory
+import android.provider.AlarmClock
+import android.provider.ContactsContract
 import android.provider.MediaStore
 import org.json.JSONException
 import org.json.JSONObject
@@ -119,6 +127,14 @@ class PendingRestore(
 
 data class MediaInfo(val title: String, val artist: String, val art: ImageBitmap?, val playing: Boolean)
 
+class PopupShortcut(val info: ShortcutInfo, val label: String, val icon: ImageBitmap?)
+
+class PopupNotification(val key: String, val title: String, val text: String, val intent: PendingIntent?, val autoCancel: Boolean)
+
+class AppPopup(val app: AppEntry, val anchor: Rect, val shortcuts: List<PopupShortcut>, val notifications: List<PopupNotification>)
+
+class ContactHit(val uri: Uri, val name: String, val photo: ImageBitmap?)
+
 data class EventInfo(val id: Long, val title: String, val begin: Long, val end: Long, val allDay: Boolean, val more: Int)
 
 fun normalize(s: String): String =
@@ -163,6 +179,11 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     var showBattery by mutableStateOf(prefs.showBattery); private set
     var mediaPlacement by mutableStateOf(prefs.mediaPlacement); private set
     var widgetOffset by mutableStateOf(prefs.widgetOffset); private set
+    var clockSize by mutableStateOf(prefs.clockSize); private set
+    var dateSize by mutableStateOf(prefs.dateSize); private set
+    var eventSize by mutableStateOf(prefs.eventSize); private set
+    var mediaSize by mutableStateOf(prefs.mediaSize); private set
+    var artSize by mutableStateOf(prefs.artSize); private set
     var movingWidget by mutableStateOf(false); private set
     private var searchLaunches by mutableStateOf(prefs.searchLaunches)
     var suggestUsed by mutableStateOf(prefs.suggestUsed); private set
@@ -181,6 +202,25 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     var appliedWallpaper by mutableStateOf(prefs.wallpaper); private set
     var appliedWallpaperFile by mutableStateOf(prefs.wallpaperFile); private set
     var themeHistory by mutableStateOf(prefs.themeHistory); private set
+    var musicCloud by mutableStateOf(prefs.musicCloud); private set
+    var popupOnSwipe by mutableStateOf(prefs.appPopup); private set
+    var smartCalc by mutableStateOf(prefs.smartCalc); private set
+    var smartContacts by mutableStateOf(prefs.smartContacts); private set
+    var smartActions by mutableStateOf(prefs.smartActions); private set
+    var contactsAccess by mutableStateOf(false); private set
+    var sleepOn by mutableStateOf(prefs.sleepOn); private set
+    var sleepStart by mutableStateOf(prefs.sleepStart); private set
+    var sleepEnd by mutableStateOf(prefs.sleepEnd); private set
+    var sleepApps by mutableStateOf(prefs.sleepApps); private set
+    var sleeping by mutableStateOf(false); private set
+    var editingSleepApps by mutableStateOf(false)
+    var appPopup by mutableStateOf<AppPopup?>(null); private set
+    var homePresses by mutableStateOf(0); private set
+
+    fun homePressed() {
+        homePresses++
+        goHome()
+    }
 
     val inkColor: Color get() = inkOverride?.let { Color(it) } ?: if (darkText) Color.Black else Color.White
     val inkIsDark: Boolean get() = inkColor.luminance() < 0.5f
@@ -196,6 +236,10 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     var mediaAccess by mutableStateOf(false); private set
     var event by mutableStateOf<EventInfo?>(null); private set
 
+    val cloudShown: Boolean get() = musicCloud && media?.playing == true
+
+    private val asleep by derivedStateOf { if (sleeping) sleepApps.toSet() else emptySet() }
+
     private val named by derivedStateOf {
         allApps.map { a -> labels[a.key]?.let { a.copy(label = it) } ?: a }
             .sortedWith { x, y -> collator.compare(x.label, y.label) }
@@ -203,11 +247,13 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
 
     val drawerApps by derivedStateOf { named.filter { it.key !in hidden } }
 
-    val recentApps by derivedStateOf { drawerApps.sortedByDescending { it.installed }.take(3) }
+    private val awakeApps by derivedStateOf { drawerApps.filter { it.key !in asleep } }
+
+    val recentApps by derivedStateOf { awakeApps.sortedByDescending { it.installed }.take(3) }
 
     val suggestions by derivedStateOf {
         val frequent = searchLaunches.entries.sortedByDescending { it.value }
-            .mapNotNull { byKey[it.key] }.filter { it.key !in hidden }.take(3)
+            .mapNotNull { byKey[it.key] }.filter { it.key !in hidden && it.key !in asleep }.take(3)
         frequent.map { it to "Fréquemment recherchée" } +
             recentApps.filter { it !in frequent }.take(2).map { it to "Récemment installée" }
     }
@@ -227,19 +273,19 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     val sections by derivedStateOf {
-        val apps = if (sortByUsage) drawerApps.sortedByDescending(::opens) else drawerApps
+        val apps = if (sortByUsage) awakeApps.sortedByDescending(::opens) else awakeApps
         apps.groupBy { sectionOf(it.label) }.toSortedMap(compareBy { if (it == "#") "" else it })
     }
 
     private val byKey by derivedStateOf { named.associateBy { it.key } }
 
-    val shownMusicApps by derivedStateOf { if (audioOutputConnected) musicApps else emptyList() }
+    val shownMusicApps by derivedStateOf { if (audioOutputConnected) musicApps.filter { it.key !in asleep } else emptyList() }
 
     /** Une seule appli, et seulement si tu l'ouvres surtout à cette heure-ci de la journée. */
     val homeSuggestion by derivedStateOf {
         if (!suggestUsed) return@derivedStateOf null
         val music = shownMusicApps.map { it.key }.toSet()
-        drawerApps
+        awakeApps
             .filter { it.key !in favoriteKeys && it.key !in music && it.key !in noSuggest && it.component.packageName !in homeApps }
             .filter { opensAround(it, hour) >= CONTEXT_MIN_OPENS && opensAround(it, hour) >= opens(it) * CONTEXT_MIN_SHARE }
             .maxByOrNull { opensAround(it, hour) }
@@ -247,7 +293,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
 
     val homeFavorites by derivedStateOf {
         val music = shownMusicApps.map { it.key }.toSet()
-        favoriteItems.filter { it !is AppItem || it.app.key !in music }
+        favoriteItems.filter { it !is AppItem || (it.app.key !in music && it.app.key !in asleep) }
     }
 
     fun folderApps(folder: Folder): List<AppEntry> = folder.apps.mapNotNull { byKey[it] }
@@ -268,7 +314,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
 
     val searchResults by derivedStateOf {
         val q = normalize(query.trim())
-        named.filter { normalize(it.label).contains(q) }
+        named.filter { it.key !in asleep && normalize(it.label).contains(q) }
             .sortedBy { if (normalize(it.label).startsWith(q)) 0 else 1 }
     }
 
@@ -318,6 +364,8 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         refreshUsage()
         refreshMediaAccess()
         refreshEvent()
+        refreshSleep()
+        refreshContactsAccess()
     }
 
     private fun prefersDarkText(colors: WallpaperColors?): Boolean =
@@ -464,6 +512,11 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         showBattery = prefs.showBattery
         mediaPlacement = prefs.mediaPlacement
         widgetOffset = prefs.widgetOffset
+        clockSize = prefs.clockSize
+        dateSize = prefs.dateSize
+        eventSize = prefs.eventSize
+        mediaSize = prefs.mediaSize
+        artSize = prefs.artSize
         searchLaunches = prefs.searchLaunches
         musicKeys = prefs.musicApps
         suggestUsed = prefs.suggestUsed
@@ -477,6 +530,16 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         appliedWallpaper = prefs.wallpaper
         appliedWallpaperFile = prefs.wallpaperFile
         themeHistory = prefs.themeHistory
+        musicCloud = prefs.musicCloud
+        popupOnSwipe = prefs.appPopup
+        smartCalc = prefs.smartCalc
+        smartContacts = prefs.smartContacts
+        smartActions = prefs.smartActions
+        sleepOn = prefs.sleepOn
+        sleepStart = prefs.sleepStart
+        sleepEnd = prefs.sleepEnd
+        sleepApps = prefs.sleepApps
+        refreshSleep()
         reload()
     }
 
@@ -497,6 +560,8 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         editingFolder = null
         pickingIconFor = null
         editingMusic = false
+        editingSleepApps = false
+        appPopup = null
         editingFavorites = false
         pinnedLetter = null
         finishMovingWidget()
@@ -517,6 +582,29 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun updateMediaPlacement(v: MediaPlacement) { mediaPlacement = v; prefs.mediaPlacement = v }
+
+    fun resizeClock(v: Float) { clockSize = v }
+    fun resizeDate(v: Float) { dateSize = v }
+    fun resizeEvent(v: Float) { eventSize = v }
+    fun resizeMedia(v: Float) { mediaSize = v }
+    fun resizeArt(v: Float) { artSize = v }
+
+    fun saveWidgetSizes() {
+        prefs.clockSize = clockSize
+        prefs.dateSize = dateSize
+        prefs.eventSize = eventSize
+        prefs.mediaSize = mediaSize
+        prefs.artSize = artSize
+    }
+
+    fun resetWidgetSizes() {
+        clockSize = 1f
+        dateSize = 1f
+        eventSize = 1f
+        mediaSize = 1f
+        artSize = 1f
+        saveWidgetSizes()
+    }
 
     fun startMovingWidget() { movingWidget = true }
 
@@ -936,6 +1024,167 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     fun mediaNext() = controller!!.transportControls.skipToNext()
 
     fun mediaPrevious() = controller!!.transportControls.skipToPrevious()
+
+    fun updateMusicCloud(v: Boolean) { musicCloud = v; prefs.musicCloud = v }
+    fun updatePopupOnSwipe(v: Boolean) { popupOnSwipe = v; prefs.appPopup = v }
+    fun updateSmartCalc(v: Boolean) { smartCalc = v; prefs.smartCalc = v }
+    fun updateSmartContacts(v: Boolean) { smartContacts = v; prefs.smartContacts = v }
+    fun updateSmartActions(v: Boolean) { smartActions = v; prefs.smartActions = v }
+
+    fun updateSleepOn(v: Boolean) { sleepOn = v; prefs.sleepOn = v; refreshSleep() }
+    fun updateSleepStart(v: Int) { sleepStart = v; prefs.sleepStart = v; refreshSleep() }
+    fun updateSleepEnd(v: Int) { sleepEnd = v; prefs.sleepEnd = v; refreshSleep() }
+
+    fun toggleSleepApp(key: String) {
+        sleepApps = if (key in sleepApps) sleepApps - key else sleepApps + key
+        prefs.sleepApps = sleepApps
+    }
+
+    fun reorderSleepApps(visibleOrder: List<String>) {
+        sleepApps = reorderWithin(sleepApps, visibleOrder)
+        prefs.sleepApps = sleepApps
+    }
+
+    fun refreshSleep() {
+        val c = Calendar.getInstance()
+        val now = c.get(Calendar.HOUR_OF_DAY) * 60 + c.get(Calendar.MINUTE)
+        sleeping = sleepOn && when {
+            sleepStart == sleepEnd -> false
+            sleepStart < sleepEnd -> now in sleepStart until sleepEnd
+            else -> now >= sleepStart || now < sleepEnd
+        }
+    }
+
+    fun openAppPopup(app: AppEntry, anchor: Rect) {
+        viewModelScope.launch {
+            val shortcuts = withContext(Dispatchers.Default) { loadShortcuts(app) }
+            appPopup = AppPopup(app, anchor, shortcuts, loadNotifications(app))
+        }
+    }
+
+    fun closeAppPopup() { appPopup = null }
+
+    private fun loadShortcuts(app: AppEntry): List<PopupShortcut> {
+        if (!launcherApps.hasShortcutHostPermission()) return emptyList()
+        val query = LauncherApps.ShortcutQuery()
+            .setPackage(app.component.packageName)
+            .setQueryFlags(
+                LauncherApps.ShortcutQuery.FLAG_MATCH_DYNAMIC or
+                    LauncherApps.ShortcutQuery.FLAG_MATCH_PINNED or
+                    LauncherApps.ShortcutQuery.FLAG_MATCH_MANIFEST
+            )
+        val dpi = getApplication<Application>().resources.displayMetrics.densityDpi
+        return launcherApps.getShortcuts(query, app.user).orEmpty()
+            .filter { it.isEnabled }
+            .sortedWith(compareBy({ if (it.isDeclaredInManifest) 0 else if (it.isDynamic) 1 else 2 }, { it.rank }))
+            .map { info ->
+                PopupShortcut(
+                    info,
+                    (info.shortLabel ?: info.longLabel ?: "").toString(),
+                    launcherApps.getShortcutIconDrawable(info, dpi)?.toBitmap(iconPx, iconPx)?.asImageBitmap(),
+                )
+            }
+    }
+
+    private fun loadNotifications(app: AppEntry): List<PopupNotification> =
+        MediaListener.instance?.activeNotifications.orEmpty()
+            .filter {
+                it.packageName == app.component.packageName && it.user == app.user && !it.isOngoing &&
+                    it.notification.flags and Notification.FLAG_GROUP_SUMMARY == 0
+            }
+            .sortedByDescending { it.postTime }
+            .mapNotNull { sbn ->
+                val extras = sbn.notification.extras
+                val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
+                val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty()
+                if (title.isBlank() && text.isBlank()) null
+                else PopupNotification(sbn.key, title, text, sbn.notification.contentIntent, sbn.notification.flags and Notification.FLAG_AUTO_CANCEL != 0)
+            }
+            .take(3)
+
+    fun openShortcut(shortcut: PopupShortcut) {
+        appPopup = null
+        launcherApps.startShortcut(shortcut.info, null, null)
+    }
+
+    fun openNotification(app: AppEntry, n: PopupNotification) {
+        appPopup = null
+        val pending = n.intent
+        if (pending == null) {
+            launch(app)
+        } else {
+            val options = ActivityOptions.makeBasic()
+                .setPendingIntentBackgroundActivityStartMode(ActivityOptions.MODE_BACKGROUND_ACTIVITY_START_ALLOWED)
+            try {
+                pending.send(getApplication(), 0, null, null, null, null, options.toBundle())
+            } catch (e: PendingIntent.CanceledException) {
+                launch(app)
+            }
+        }
+        if (n.autoCancel) MediaListener.instance?.cancelNotification(n.key)
+    }
+
+    fun launchFromPopup(app: AppEntry) {
+        appPopup = null
+        launch(app)
+    }
+
+    fun refreshContactsAccess() {
+        contactsAccess = getApplication<Application>().checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED
+    }
+
+    val contactsAsked: Boolean get() = prefs.contactsAsked
+
+    fun markContactsAsked() { prefs.contactsAsked = true }
+
+    fun findContacts(text: String): List<ContactHit> {
+        val q = normalize(text.trim())
+        if (q.isEmpty()) return emptyList()
+        val resolver = getApplication<Application>().contentResolver
+        val uri = Uri.withAppendedPath(ContactsContract.Contacts.CONTENT_FILTER_URI, Uri.encode(text.trim()))
+        val projection = arrayOf(ContactsContract.Contacts._ID, ContactsContract.Contacts.LOOKUP_KEY, ContactsContract.Contacts.DISPLAY_NAME_PRIMARY)
+        val found = resolver.query(uri, projection, null, null, ContactsContract.Contacts.DISPLAY_NAME_PRIMARY)!!.use { c ->
+            buildList {
+                while (size < 5 && c.moveToNext()) {
+                    val name = c.getString(2) ?: continue
+                    if (normalize(name).contains(q)) add(Triple(c.getLong(0), c.getString(1), name))
+                }
+            }
+        }
+        return found.map { (id, lookup, name) ->
+            val contactUri = ContentUris.withAppendedId(ContactsContract.Contacts.CONTENT_URI, id)
+            val photo = ContactsContract.Contacts.openContactPhotoInputStream(resolver, contactUri, false)
+                ?.use { BitmapFactory.decodeStream(it) }
+                ?.asImageBitmap()
+            ContactHit(ContactsContract.Contacts.getLookupUri(id, lookup), name, photo)
+        }
+    }
+
+    private fun start(intent: Intent) = getApplication<Application>().startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+
+    fun openContact(contact: ContactHit) = start(Intent(Intent.ACTION_VIEW, contact.uri))
+
+    fun dial(number: String) = start(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", number, null)))
+
+    fun sms(number: String) = start(Intent(Intent.ACTION_SENDTO, Uri.fromParts("smsto", number, null)))
+
+    fun startTimer(seconds: Int) = start(
+        Intent(AlarmClock.ACTION_SET_TIMER)
+            .putExtra(AlarmClock.EXTRA_LENGTH, seconds)
+            .putExtra(AlarmClock.EXTRA_SKIP_UI, false)
+    )
+
+    fun setAlarm(hour: Int, minute: Int) = start(
+        Intent(AlarmClock.ACTION_SET_ALARM)
+            .putExtra(AlarmClock.EXTRA_HOUR, hour)
+            .putExtra(AlarmClock.EXTRA_MINUTES, minute)
+            .putExtra(AlarmClock.EXTRA_SKIP_UI, false)
+    )
+
+    fun copy(text: String) {
+        val app = getApplication<Application>()
+        app.getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Résultat", text))
+    }
 
     fun openMediaApp() {
         val c = controller!!

@@ -68,6 +68,26 @@ class Prefs(context: Context) {
         get() = sp.getFloat("widgetOffset", 0f)
         set(v) = sp.edit { putFloat("widgetOffset", v) }
 
+    var clockSize: Float
+        get() = sp.getFloat("clockSize", 1f)
+        set(v) = sp.edit { putFloat("clockSize", v) }
+
+    var dateSize: Float
+        get() = sp.getFloat("dateSize", 1f)
+        set(v) = sp.edit { putFloat("dateSize", v) }
+
+    var eventSize: Float
+        get() = sp.getFloat("eventSize", 1f)
+        set(v) = sp.edit { putFloat("eventSize", v) }
+
+    var mediaSize: Float
+        get() = sp.getFloat("mediaSize", 1f)
+        set(v) = sp.edit { putFloat("mediaSize", v) }
+
+    var artSize: Float
+        get() = sp.getFloat("artSize", 1f)
+        set(v) = sp.edit { putFloat("artSize", v) }
+
     var searchLaunches: Map<String, Int>
         get() = sp.getString("searchLaunches", "")!!.split('\n').filter { it.isNotEmpty() }
             .associate { line -> line.split('\t').let { it[0] to it[1].toInt() } }
@@ -117,8 +137,48 @@ class Prefs(context: Context) {
         get() = JSONArray(sp.getString("themeHistory", "[]")).let { a -> (0 until a.length()).map { ThemeSnapshot.fromJson(a.getJSONObject(it)) } }
         set(v) = sp.edit { putString("themeHistory", JSONArray(v.map { it.toJson() }).toString()) }
 
+    var musicCloud: Boolean
+        get() = sp.getBoolean("musicCloud", true)
+        set(v) = sp.edit { putBoolean("musicCloud", v) }
+
+    var appPopup: Boolean
+        get() = sp.getBoolean("appPopup", true)
+        set(v) = sp.edit { putBoolean("appPopup", v) }
+
+    var smartCalc: Boolean
+        get() = sp.getBoolean("smartCalc", true)
+        set(v) = sp.edit { putBoolean("smartCalc", v) }
+
+    var smartContacts: Boolean
+        get() = sp.getBoolean("smartContacts", true)
+        set(v) = sp.edit { putBoolean("smartContacts", v) }
+
+    var smartActions: Boolean
+        get() = sp.getBoolean("smartActions", true)
+        set(v) = sp.edit { putBoolean("smartActions", v) }
+
+    var contactsAsked: Boolean
+        get() = sp.getBoolean("contactsAsked", false)
+        set(v) = sp.edit { putBoolean("contactsAsked", v) }
+
+    var sleepOn: Boolean
+        get() = sp.getBoolean("sleepOn", false)
+        set(v) = sp.edit { putBoolean("sleepOn", v) }
+
+    var sleepStart: Int
+        get() = sp.getInt("sleepStart", 23 * 60)
+        set(v) = sp.edit { putInt("sleepStart", v) }
+
+    var sleepEnd: Int
+        get() = sp.getInt("sleepEnd", 7 * 60)
+        set(v) = sp.edit { putInt("sleepEnd", v) }
+
+    var sleepApps: List<String>
+        get() = sp.getString("sleepApps", "")!!.split('\n').filter { it.isNotEmpty() }
+        set(v) = sp.edit { putString("sleepApps", v.joinToString("\n")) }
+
     fun export(): JSONObject = JSONObject().apply {
-        sp.all.filterKeys { it != "calendarAsked" }.forEach { (key, value) ->
+        sp.all.filterKeys { it != "calendarAsked" && it != "contactsAsked" }.forEach { (key, value) ->
             put(
                 key,
                 when (value) {
@@ -136,9 +196,11 @@ class Prefs(context: Context) {
 
     fun import(values: JSONObject) {
         val asked = calendarAsked
+        val askedContacts = contactsAsked
         sp.edit(commit = true) {
             clear()
             putBoolean("calendarAsked", asked)
+            putBoolean("contactsAsked", askedContacts)
             values.keys().forEach { key ->
                 val entry = values.getJSONObject(key)
                 when (entry.getString("type")) {

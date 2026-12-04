@@ -51,7 +51,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.TimePicker
+import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
@@ -74,6 +78,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.onPlaced
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.zIndex
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -117,6 +128,7 @@ private enum class Page(val title: String) {
     MINE("Mes thèmes"),
     HISTORY("Historique"),
     PRODUCTIVITY("Productivité"),
+    SLEEP("Mode dodo"),
     ADVANCED("Paramètres avancés"),
 }
 
@@ -127,11 +139,14 @@ private val InkSwatches = listOf(
 private val HeaderHeight = 200.dp
 private val PinyonScript = FontFamily(Font(R.font.pinyon_script))
 private val PillThreshold = 120.dp
+private val LogoBarHeight = 44.dp
+private const val LogoMinScale = 0.45f
 
 @Composable
 fun SettingsScreen(vm: LauncherViewModel, onClose: () -> Unit, onBackup: () -> Unit, onEnableEvent: () -> Unit) {
     var stack by remember { mutableStateOf(listOf(Page.MAIN)) }
     var editing by remember { mutableStateOf<Theme?>(null) }
+    var logoPlayed by remember { mutableStateOf(false) }
     val open: (Page) -> Unit = { stack = stack + it }
 
     BackHandler {
@@ -144,7 +159,8 @@ fun SettingsScreen(vm: LauncherViewModel, onClose: () -> Unit, onBackup: () -> U
 
     Surface(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { } }, color = MaterialTheme.colorScheme.surface) {
         AnimatedContent(stack.last(), transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "settings") { page ->
-            SettingsPage(page.title, logo = page == Page.MAIN) {
+            val logo = if (page == Page.MAIN) rememberLogoIntro(logoPlayed) { logoPlayed = true } else null
+            SettingsPage(page.title, logo) {
                 when (page) {
                     Page.MAIN -> MainPage(open, onBackup)
                     Page.HOME -> HomePage(vm, onClose, onEnableEvent)
@@ -152,7 +168,8 @@ fun SettingsScreen(vm: LauncherViewModel, onClose: () -> Unit, onBackup: () -> U
                     Page.READY -> ReadyThemesPage(vm, onEdit = { editing = it })
                     Page.MINE -> MyThemesPage(vm)
                     Page.HISTORY -> HistoryPage(vm)
-                    Page.PRODUCTIVITY -> ProductivityPage(vm, onClose)
+                    Page.PRODUCTIVITY -> ProductivityPage(vm, open, onClose)
+                    Page.SLEEP -> SleepPage(vm)
                     Page.ADVANCED -> AdvancedPage(vm)
                 }
             }
@@ -167,10 +184,17 @@ fun SettingsScreen(vm: LauncherViewModel, onClose: () -> Unit, onBackup: () -> U
 }
 
 @Composable
-private fun SettingsPage(title: String, logo: Boolean, content: @Composable ColumnScope.() -> Unit) {
+private fun SettingsPage(title: String, logo: LogoIntro?, content: @Composable ColumnScope.() -> Unit) {
     val scroll = rememberScrollState()
-    val threshold = with(LocalDensity.current) { PillThreshold.toPx() }
+    val density = LocalDensity.current
+    val threshold = with(density) { PillThreshold.toPx() }
     val pinned by remember { derivedStateOf { scroll.value > threshold } }
+    val surface = MaterialTheme.colorScheme.surface
+    val barHeight = with(density) { LogoBarHeight.toPx() }
+    val titleShift = with(density) { 8.dp.toPx() }
+    var logoCenter by remember { mutableFloatStateOf(0f) }
+    val collapseDistance = { (logoCenter - barHeight / 2f).coerceAtLeast(1f) }
+    val collapse = { (scroll.value / collapseDistance()).coerceIn(0f, 1f) }
     Box(Modifier.fillMaxSize().statusBarsPadding()) {
         Column(
             Modifier
@@ -180,20 +204,57 @@ private fun SettingsPage(title: String, logo: Boolean, content: @Composable Colu
                 .navigationBarsPadding()
                 .padding(bottom = 24.dp),
         ) {
-            Column(Modifier.fillMaxWidth().height(HeaderHeight), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-                if (logo) Text("Yoo Launcher", fontFamily = PinyonScript, fontSize = 46.sp, modifier = Modifier.padding(bottom = 4.dp))
+            Column(
+                Modifier.fillMaxWidth().height(HeaderHeight).then(if (logo != null) Modifier.zIndex(1f) else Modifier),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                if (logo != null) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .onPlaced { logoCenter = it.positionInParent().y + it.size.height / 2f }
+                            .graphicsLayer { translationY = (scroll.value - collapseDistance()).coerceAtLeast(0f) }
+                            .drawBehind {
+                                val f = collapse()
+                                if (f > 0f) drawRect(surface, Offset(0f, (size.height - barHeight) / 2f), Size(size.width, barHeight), alpha = f)
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        WritingLogo(
+                            "Yoo Launcher",
+                            logo,
+                            PinyonScript,
+                            46.sp,
+                            Modifier.graphicsLayer {
+                                val s = 1f - (1f - LogoMinScale) * collapse()
+                                scaleX = s
+                                scaleY = s
+                            },
+                        )
+                    }
+                    Spacer(Modifier.height(4.dp))
+                }
                 Text(
                     title,
                     fontSize = 30.sp,
                     lineHeight = 36.sp,
                     fontWeight = FontWeight.Light,
                     textAlign = TextAlign.Center,
-                    modifier = Modifier.padding(horizontal = 32.dp),
+                    modifier = Modifier
+                        .padding(horizontal = 32.dp)
+                        .then(
+                            if (logo == null) Modifier else Modifier.graphicsLayer {
+                                val t = logo.title.value
+                                alpha = t * (1f - collapse() * 1.6f).coerceIn(0f, 1f)
+                                translationY = (1f - t) * titleShift
+                            },
+                        ),
                 )
             }
             content()
         }
-        AnimatedVisibility(
+        if (logo == null) AnimatedVisibility(
             visible = pinned,
             enter = fadeIn() + slideInVertically { -it },
             exit = fadeOut() + slideOutVertically { -it },
@@ -274,6 +335,7 @@ private fun MainPage(open: (Page) -> Unit, onBackup: () -> Unit) {
     SettingRow("Écran d'accueil", "Horloge, agenda, lecteur, favoris", icon = { drawHouse(it) }) { open(Page.HOME) }
     SettingRow("Thèmes", "Donne une touche perso à ton accueil", icon = { drawBrush(it) }) { open(Page.THEMES) }
     SettingRow("Productivité", "Suggestions, tri, applis de musique", icon = { drawStar(it) }) { open(Page.PRODUCTIVITY) }
+    SettingRow("Mode dodo", "Accueil sombre la nuit", icon = { drawMoon(it) }) { open(Page.SLEEP) }
     SettingRow("Sauvegarder & restaurer", "Fichier dans Téléchargements", icon = { drawSwap(it) }, onClick = onBackup)
     SettingRow("Paramètres avancés", "Fond d'écran, accueil par défaut, packs d'icônes", icon = { drawDots(it) }) { open(Page.ADVANCED) }
 }
@@ -315,16 +377,22 @@ private fun HomePage(vm: LauncherViewModel, onClose: () -> Unit, onEnableEvent: 
         }
     }
     SettingRow(
+        "Fond animé pendant la musique",
+        "Nuage aux couleurs de la pochette",
+        icon = { drawHeadphones(it) },
+        trailing = { Switch(checked = vm.musicCloud, onCheckedChange = { vm.updateMusicCloud(it) }) },
+    ) { vm.updateMusicCloud(!vm.musicCloud) }
+    SettingRow(
         "Afficher le pourcentage de batterie",
         icon = { drawBattery(it) },
         trailing = { Switch(checked = vm.showBattery, onCheckedChange = { vm.updateShowBattery(it) }) },
     ) { vm.updateShowBattery(!vm.showBattery) }
-    SettingRow("Déplacer le widget", icon = { drawUpDown(it) }) { onClose(); vm.startMovingWidget() }
+    SettingRow("Modifier le widget", icon = { drawUpDown(it) }) { onClose(); vm.startMovingWidget() }
     SettingRow("Modifier les favoris", icon = { drawStar(it) }) { onClose(); vm.editingFavorites = true }
 }
 
 @Composable
-private fun ProductivityPage(vm: LauncherViewModel, onClose: () -> Unit) {
+private fun ProductivityPage(vm: LauncherViewModel, open: (Page) -> Unit, onClose: () -> Unit) {
     val context = LocalContext.current
     SettingRow(
         "Suggérer des applis souvent utilisées",
@@ -344,6 +412,85 @@ private fun ProductivityPage(vm: LauncherViewModel, onClose: () -> Unit) {
     SettingRow("Applis de musique", "Sur l'accueil quand un casque est branché", icon = { drawHeadphones(it) }) {
         onClose(); vm.editingMusic = true
     }
+    SettingRow(
+        "Pop-up en glissant à droite",
+        "Sur un favori : raccourcis et notifs",
+        icon = { drawArrowOut(it) },
+        trailing = { Switch(checked = vm.popupOnSwipe, onCheckedChange = { vm.updatePopupOnSwipe(it) }) },
+    ) { vm.updatePopupOnSwipe(!vm.popupOnSwipe) }
+    SettingLabel("Recherche")
+    SettingRow(
+        "Calcul et conversions",
+        "Tape 12×3 ou 5 km en miles",
+        icon = { drawShapes(it) },
+        trailing = { Switch(checked = vm.smartCalc, onCheckedChange = { vm.updateSmartCalc(it) }) },
+    ) { vm.updateSmartCalc(!vm.smartCalc) }
+    SettingRow(
+        "Contacts dans la recherche",
+        icon = { drawMagnifier(it) },
+        trailing = { Switch(checked = vm.smartContacts, onCheckedChange = { vm.updateSmartContacts(it) }) },
+    ) { vm.updateSmartContacts(!vm.smartContacts) }
+    SettingRow(
+        "Actions rapides",
+        "Appeler, minuteur, réveil",
+        icon = { drawClockFace(it) },
+        trailing = { Switch(checked = vm.smartActions, onCheckedChange = { vm.updateSmartActions(it) }) },
+    ) { vm.updateSmartActions(!vm.smartActions) }
+    SettingRow("Mode dodo", "Accueil sombre la nuit", icon = { drawMoon(it) }) { open(Page.SLEEP) }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun SleepPage(vm: LauncherViewModel) {
+    var picking by remember { mutableStateOf<Boolean?>(null) }
+    SettingRow(
+        "Mode dodo",
+        "Accueil sombre, va dormir 😴",
+        icon = { drawMoon(it) },
+        trailing = { Switch(checked = vm.sleepOn, onCheckedChange = { vm.updateSleepOn(it) }) },
+    ) { vm.updateSleepOn(!vm.sleepOn) }
+    SettingRow("Début", icon = { drawClockFace(it) }, trailing = { Text(clockText(vm.sleepStart), fontSize = 17.sp) }) { picking = true }
+    SettingRow("Fin", icon = { drawClockFace(it) }, trailing = { Text(clockText(vm.sleepEnd), fontSize = 17.sp) }) { picking = false }
+    SettingRow(
+        "Applis à cacher",
+        if (vm.sleepApps.isEmpty()) "Aucune pour l'instant" else "${vm.sleepApps.size} cachée" + if (vm.sleepApps.size > 1) "s" else "",
+        icon = { drawEyeOff(it) },
+    ) { vm.editingSleepApps = true }
+    picking?.let { start ->
+        val context = LocalContext.current
+        val state = rememberTimePickerState(
+            (if (start) vm.sleepStart else vm.sleepEnd) / 60,
+            (if (start) vm.sleepStart else vm.sleepEnd) % 60,
+            is24Hour = android.text.format.DateFormat.is24HourFormat(context),
+        )
+        AlertDialog(
+            onDismissRequest = { picking = null },
+            title = { Text(if (start) "Début du mode dodo" else "Fin du mode dodo") },
+            text = { TimePicker(state) },
+            confirmButton = {
+                TextButton(onClick = {
+                    val v = state.hour * 60 + state.minute
+                    if (start) vm.updateSleepStart(v) else vm.updateSleepEnd(v)
+                    picking = null
+                }) { Text("OK") }
+            },
+            dismissButton = { TextButton(onClick = { picking = null }) { Text("Annuler") } },
+        )
+    }
+}
+
+private fun clockText(minutes: Int) = "%02d:%02d".format(minutes / 60, minutes % 60)
+
+private fun DrawScope.drawMoon(color: Color) {
+    val w = size.width
+    val path = Path().apply {
+        moveTo(w * 0.62f, w * 0.1f)
+        cubicTo(w * 0.2f, w * 0.14f, w * 0.08f, w * 0.62f, w * 0.36f, w * 0.84f)
+        cubicTo(w * 0.56f, w * 0.98f, w * 0.84f, w * 0.88f, w * 0.92f, w * 0.66f)
+        cubicTo(w * 0.62f, w * 0.74f, w * 0.38f, w * 0.44f, w * 0.62f, w * 0.1f)
+        close()
+    }
+    drawPath(path, color, style = Stroke(width = w * 0.08f, join = StrokeJoin.Round))
 }
 
 @Composable
