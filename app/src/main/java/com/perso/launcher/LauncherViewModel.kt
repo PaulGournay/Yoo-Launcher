@@ -75,6 +75,7 @@ import java.io.File
 import java.io.FileInputStream
 
 const val FOLDER_PREFIX = "folder:"
+const val LARGE_SCREEN_DP = 600
 
 private val EXTERNAL_AUDIO_OUTPUTS = setOf(
     AudioDeviceInfo.TYPE_WIRED_HEADSET,
@@ -215,6 +216,9 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     var sleepEnd by mutableStateOf(prefs.sleepEnd); private set
     var sleepApps by mutableStateOf(prefs.sleepApps); private set
     var sleeping by mutableStateOf(false); private set
+    var allowRotation by mutableStateOf(prefs.allowRotation); private set
+    val largeScreen = app.resources.configuration.smallestScreenWidthDp >= LARGE_SCREEN_DP
+    private val homeRotates get() = largeScreen || allowRotation
     var editingSleepApps by mutableStateOf(false)
     var appPopup by mutableStateOf<AppPopup?>(null); private set
     var homePresses by mutableStateOf(0); private set
@@ -543,6 +547,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         sleepStart = prefs.sleepStart
         sleepEnd = prefs.sleepEnd
         sleepApps = prefs.sleepApps
+        allowRotation = prefs.allowRotation
         refreshSleep()
         reload()
     }
@@ -815,9 +820,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         val file = if (wall == null) t.wallFile ?: return else null
         viewModelScope.launch {
             withContext(Dispatchers.IO) {
-                (if (file != null) FileInputStream(file) else getApplication<Application>().resources.openRawResource(wall!!.res)).use {
-                    wallpaperManager.setStream(it, null, true, WallpaperManager.FLAG_SYSTEM)
-                }
+                (if (file != null) FileInputStream(file) else getApplication<Application>().resources.openRawResource(wall!!.resFor(homeRotates))).use(::setHomeWallpaper)
             }
             val previousFile = appliedWallpaperFile
             appliedWallpaper = wall
@@ -825,6 +828,21 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
             appliedWallpaperFile = file?.path
             prefs.wallpaperFile = file?.path
             dropUnusedFiles(listOf(previousFile))
+        }
+    }
+
+    private fun setHomeWallpaper(stream: java.io.InputStream) {
+        prefs.wallpaperId = wallpaperManager.setStream(stream, null, true, WallpaperManager.FLAG_SYSTEM)
+    }
+
+    fun updateAllowRotation(v: Boolean) {
+        allowRotation = v
+        prefs.allowRotation = v
+        val wall = appliedWallpaper?.takeIf { it.rotating != null } ?: return
+        // Only swap a wallpaper we set ourselves: one changed in Android since then stays.
+        if (wallpaperManager.getWallpaperId(WallpaperManager.FLAG_SYSTEM) != prefs.wallpaperId) return
+        viewModelScope.launch(Dispatchers.IO) {
+            getApplication<Application>().resources.openRawResource(wall.resFor(homeRotates)).use(::setHomeWallpaper)
         }
     }
 

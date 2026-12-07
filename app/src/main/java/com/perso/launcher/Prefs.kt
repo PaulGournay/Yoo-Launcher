@@ -185,8 +185,16 @@ class Prefs(context: Context) {
         get() = sp.getString("sleepApps", "")!!.split('\n').filter { it.isNotEmpty() }
         set(v) = sp.edit { putString("sleepApps", v.joinToString("\n")) }
 
+    var wallpaperId: Int
+        get() = sp.getInt("wallpaperId", 0)
+        set(v) = sp.edit { putInt("wallpaperId", v) }
+
+    var allowRotation: Boolean
+        get() = sp.getBoolean("allowRotation", false)
+        set(v) = sp.edit { putBoolean("allowRotation", v) }
+
     fun export(): JSONObject = JSONObject().apply {
-        sp.all.filterKeys { it != "calendarAsked" && it != "contactsAsked" }.forEach { (key, value) ->
+        sp.all.filterKeys { it != "calendarAsked" && it != "contactsAsked" && it != "wallpaperId" }.forEach { (key, value) ->
             put(
                 key,
                 when (value) {
@@ -270,17 +278,20 @@ enum class ListFont(val label: String, val font: Int) {
     NK57("NK57", R.font.clock_nk57),
 }
 
-enum class Wallpaper(val label: String, val res: Int) {
-    PAPIER("Papier", R.drawable.wall_papier),
-    NUIT("Nuit", R.drawable.wall_nuit),
-    AUBE("Aube", R.drawable.wall_aube),
-    SABLE("Sable", R.drawable.wall_sable),
-    OCEAN("Océan", R.drawable.wall_ocean),
-    RETRO("Rétro", R.drawable.wall_retro),
+enum class Wallpaper(val label: String, val res: Int, val rotating: Int? = null) {
+    PAPIER("Papier", R.drawable.wall_papier, R.drawable.wall_papier_rotation),
+    NUIT("Nuit", R.drawable.wall_nuit, R.drawable.wall_nuit_rotation),
+    AUBE("Aube", R.drawable.wall_aube, R.drawable.wall_aube_rotation),
+    SABLE("Sable", R.drawable.wall_sable, R.drawable.wall_sable_rotation),
+    OCEAN("Océan", R.drawable.wall_ocean, R.drawable.wall_ocean_rotation),
+    RETRO("Rétro", R.drawable.wall_retro, R.drawable.wall_retro_rotation),
     BLANC("Blanc", R.drawable.wall_blanc),
     NOIR("Noir", R.drawable.wall_noir),
     CREME("Crème", R.drawable.wall_creme),
 }
+
+/** Image carrée pour un accueil qui tourne : Android en montre le centre, en portrait comme en paysage. */
+fun Wallpaper.resFor(rotates: Boolean): Int = rotating?.takeIf { rotates } ?: res
 
 data class Theme(
     val name: String,

@@ -62,6 +62,24 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridItemSpanScope
+import androidx.compose.foundation.lazy.grid.LazyGridState
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.union
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.animation.core.VisibilityThreshold
+import androidx.compose.ui.zIndex
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.draw.alpha
@@ -165,6 +183,13 @@ private val RailTouchWidth = 44.dp
 private val RailLetterInset = 15.dp
 private val RailBottomGap = 43.dp
 private val ListTop = 268.dp
+private val RailWideGap = 8.dp
+private val WideListTop = 16.dp
+private val WideListWidth = 560.dp
+private val WideWidgetWidth = 560.dp
+private val SideInsets @Composable get() = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)
+private val BarInsets @Composable get() = WindowInsets.systemBars.union(WindowInsets.displayCutout)
+private val WideTopInsets @Composable get() = BarInsets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
 private const val PullResistance = 0.4f
 private const val STAR = "★"
 private const val FOLDERS = "◇"
@@ -225,11 +250,14 @@ private fun HomeLayers(vm: LauncherViewModel, onAppMenu: (AppEntry) -> Unit, onF
     val swipeThreshold = with(density) { 48.dp.toPx() }
     val flingMin = with(density) { 16.dp.toPx() }
     val flingVelocity = with(density) { 400.dp.toPx() }
-    val itemH = with(density) { RailItemHeight.toPx() }
     val dp = density.density
     val baseDepth = 93f * dp
     val maxDepth = 275f * dp
     val letterX = with(density) { (RailTouchWidth - RailLetterInset).toPx() }
+    val wide = LocalWide.current
+    val grid = rememberLazyGridState()
+    var rootHeight by remember { mutableIntStateOf(0) }
+    val barsHeight = BarInsets.getTop(density) + BarInsets.getBottom(density)
 
     var scrubbing by remember { mutableStateOf(false) }
     var scrubKey by remember { mutableStateOf<String?>(null) }
@@ -255,10 +283,14 @@ private fun HomeLayers(vm: LauncherViewModel, onAppMenu: (AppEntry) -> Unit, onF
     }
     val items = remember(sections) { listOf(STAR) + sections.map { it.key } }
     val letter = if (scrubbing) scrubKey else vm.pinnedLetter
+    val railItem = if (wide) with(density) { ((rootHeight - barsHeight).toDp() - RailWideGap * 2) / items.size }.coerceAtLeast(0.dp) else RailItemHeight
+    val itemH = with(density) { railItem.toPx() }
+    val glyphScale = min(1f, railItem / RailItemHeight)
 
     BackHandler(enabled = vm.pinnedLetter != null) { vm.pinnedLetter = null }
+    LaunchedEffect(vm.homePresses) { if (wide) grid.scrollToItem(0) }
 
-    Box(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize().onSizeChanged { rootHeight = it.height }) {
         val homeAlpha = animateFloatAsState(if (letter == null) 1f else 0f, tween(250), label = "home")
         val homeVisible by remember { derivedStateOf { homeAlpha.value > 0f } }
         Box(
@@ -288,6 +320,7 @@ private fun HomeLayers(vm: LauncherViewModel, onAppMenu: (AppEntry) -> Unit, onF
                                 if (change.uptimeMillis - down.uptimeMillis > viewConfiguration.longPressTimeoutMillis) break
                                 if (abs(dx) > slop && abs(dx) > abs(dy)) break
                                 if (abs(dy) <= slop && abs(dx) <= slop) continue
+                                if (wide && (if (dy < 0) grid.canScrollForward else grid.canScrollBackward)) break
                                 pulling = true
                             }
                             change.consume()
@@ -313,7 +346,7 @@ private fun HomeLayers(vm: LauncherViewModel, onAppMenu: (AppEntry) -> Unit, onF
         ) {
             if (homeVisible) {
                 Box(Modifier.graphicsLayer { translationY = pull.value }) {
-                    HomeContent(vm, onAppMenu, onFolderMenu, onWidgetMenu)
+                    if (wide) WideHomeContent(vm, grid, onAppMenu, onFolderMenu, onWidgetMenu) else HomeContent(vm, onAppMenu, onFolderMenu, onWidgetMenu)
                 }
             }
         }
@@ -334,6 +367,7 @@ private fun HomeLayers(vm: LauncherViewModel, onAppMenu: (AppEntry) -> Unit, onF
                     sections,
                     selected,
                     othersVisible = !scrubbing && vm.pinnedLetter != null,
+                    wide = wide,
                     onAppMenu = onAppMenu,
                     onFolderMenu = onFolderMenu,
                 )
@@ -372,11 +406,15 @@ private fun HomeLayers(vm: LauncherViewModel, onAppMenu: (AppEntry) -> Unit, onF
 
         Box(
             Modifier
-                .align(Alignment.BottomEnd)
-                .navigationBarsPadding()
-                .padding(bottom = RailBottomGap, end = RailEdgeGap)
+                .then(
+                    if (wide) {
+                        Modifier.align(Alignment.TopEnd).windowInsetsPadding(WideTopInsets).padding(top = RailWideGap, end = RailEdgeGap)
+                    } else {
+                        Modifier.align(Alignment.BottomEnd).navigationBarsPadding().padding(bottom = RailBottomGap, end = RailEdgeGap)
+                    },
+                )
                 .width(RailTouchWidth)
-                .height(RailItemHeight * items.size)
+                .height(railItem * items.size)
                 .systemGestureExclusion()
                 .onGloballyPositioned { railCoords = it }
                 .pointerInput(items) {
@@ -424,14 +462,14 @@ private fun HomeLayers(vm: LauncherViewModel, onAppMenu: (AppEntry) -> Unit, onF
                             val dx = -reach * wave.value * exp(-(d * d) / (200f * dp * reach))
                             IntOffset((letterX - itemH / 2 + dx).roundToInt(), (i * itemH).roundToInt())
                         }
-                        .size(RailItemHeight),
+                        .size(railItem),
                     contentAlignment = Alignment.Center,
                 ) {
                     when (item) {
-                        STAR -> Glyph(Modifier.size(16.dp)) { drawStar(it) }
-                        FOLDERS -> Glyph(Modifier.size(13.dp)) { drawDiamond(it) }
-                        LAUNCHER -> Glyph(Modifier.size(14.dp)) { drawGear(it) }
-                        else -> Text(item, color = ink, fontSize = 16.sp, fontWeight = FontWeight.Normal, softWrap = false)
+                        STAR -> Glyph(Modifier.size(16.dp * glyphScale)) { drawStar(it) }
+                        FOLDERS -> Glyph(Modifier.size(13.dp * glyphScale)) { drawDiamond(it) }
+                        LAUNCHER -> Glyph(Modifier.size(14.dp * glyphScale)) { drawGear(it) }
+                        else -> Text(item, color = ink, fontSize = 16.sp * glyphScale, fontWeight = FontWeight.Normal, softWrap = false)
                     }
                 }
             }
@@ -472,6 +510,7 @@ private fun SectionList(
     sections: List<Section>,
     selected: String,
     othersVisible: Boolean,
+    wide: Boolean,
     onAppMenu: (AppEntry) -> Unit,
     onFolderMenu: (String) -> Unit,
 ) {
@@ -487,8 +526,8 @@ private fun SectionList(
     LazyColumn(
         state = listState,
         userScrollEnabled = othersVisible,
-        contentPadding = PaddingValues(top = ListTop - statusTop, bottom = 160.dp),
-        modifier = Modifier.fillMaxSize().statusBarsPadding(),
+        contentPadding = PaddingValues(top = if (wide) WideListTop else ListTop - statusTop, bottom = 160.dp),
+        modifier = Modifier.fillMaxSize().then(if (wide) Modifier.windowInsetsPadding(WideTopInsets).widthIn(max = WideListWidth) else Modifier.statusBarsPadding()),
     ) {
         sections.forEach { section ->
             val fade = if (section.key == selected) Modifier else Modifier.graphicsLayer { alpha = othersAlpha.value }
@@ -595,7 +634,121 @@ private fun HomeContent(vm: LauncherViewModel, onAppMenu: (AppEntry) -> Unit, on
 }
 
 @Composable
-private fun Widget(vm: LauncherViewModel, onWidgetMenu: () -> Unit) {
+private fun WideHomeContent(vm: LauncherViewModel, grid: LazyGridState, onAppMenu: (AppEntry) -> Unit, onFolderMenu: (String) -> Unit, onWidgetMenu: () -> Unit) {
+    val ink = LocalInk.current
+    val haptic = LocalHapticFeedback.current
+    val favorites = vm.homeFavorites
+    val reorder = rememberGridReorderState(
+        grid,
+        favorites.map { it.key },
+        onHold = { key ->
+            when (val item = vm.homeFavorites.firstOrNull { it.key == key }) {
+                is AppItem -> onAppMenu(item.app)
+                is FolderItem -> onFolderMenu(item.folder.id)
+                null -> {}
+            }
+        },
+        onReorder = vm::reorderFavorites,
+    )
+    val bars = WindowInsets.systemBars.asPaddingValues()
+    val full: LazyGridItemSpanScope.() -> GridItemSpan = { GridItemSpan(maxLineSpan) }
+    LazyVerticalGrid(
+        columns = GridCells.Fixed(2),
+        state = grid,
+        contentPadding = PaddingValues(
+            top = bars.calculateTopPadding() + if (vm.mediaPlacement == MediaPlacement.BESIDE) 0.dp else 8.dp,
+            bottom = bars.calculateBottomPadding() + FavoritesPadding.dp,
+        ),
+        modifier = Modifier.fillMaxSize().windowInsetsPadding(SideInsets).padding(end = RailTouchWidth + RailEdgeGap),
+    ) {
+        item(key = "widget", span = full) {
+            Column {
+                Spacer(Modifier.height(vm.widgetOffset.dp))
+                Box(Modifier.widthIn(max = WideWidgetWidth)) { Widget(vm, onWidgetMenu, railInside = false) }
+            }
+        }
+        if (vm.shownMusicApps.isNotEmpty()) {
+            item(key = "musicTitle", span = full) {
+                Row(Modifier.padding(start = 28.dp, top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Glyph(Modifier.size(14.dp)) { drawHeadphones(it) }
+                    Text("  Applis de musique", color = ink.copy(alpha = 0.6f), fontSize = 13.sp)
+                }
+            }
+            items(vm.shownMusicApps, key = { "music:" + it.key }) { app ->
+                WideCell { AppRow(app, vm.iconStyle, big = true, onClick = { vm.launch(app) }, onLongClick = { onAppMenu(app) }) }
+            }
+        }
+        item(key = "gap", span = full) {
+            Box(Modifier.fillMaxWidth().height(vm.favoritesGap.dp)) {
+                if (vm.movingWidget) GapHandle(vm, Int.MAX_VALUE / 4, Modifier.align(Alignment.TopCenter))
+            }
+        }
+        if (vm.favoriteItems.isEmpty() && vm.shownMusicApps.isEmpty()) {
+            item(key = "hint", span = full) {
+                Text(
+                    "Glisse sur les lettres à droite pour tes applis.\nAppui long sur l'écran pour les réglages et les favoris.",
+                    color = ink.copy(alpha = 0.7f),
+                    fontSize = 13.sp,
+                    modifier = Modifier.padding(horizontal = 28.dp),
+                )
+            }
+        }
+        items(reorder.arrange(favorites) { it.key }, key = { it.key }) { item ->
+            val lift = reorder.liftOf(item.key)
+            var bounds by remember { mutableStateOf(Rect.Zero) }
+            val popup = if (vm.popupOnSwipe && item is AppItem) {
+                Modifier
+                    .onGloballyPositioned { bounds = it.boundsInRoot() }
+                    .swipeRight(item) {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        vm.openAppPopup(item.app, bounds)
+                    }
+            } else {
+                Modifier
+            }
+            Box(
+                Modifier
+                    .zIndex(if (reorder.isLifted(item.key)) 1f else 0f)
+                    .animateItem(
+                        fadeInSpec = null,
+                        placementSpec = if (reorder.isLifted(item.key)) null else spring(stiffness = Spring.StiffnessMediumLow, visibilityThreshold = IntOffset.VisibilityThreshold),
+                        fadeOutSpec = null,
+                    ),
+            ) {
+                Box(
+                    Modifier
+                        .width(IntrinsicSize.Max)
+                        .gridReorderGesture(reorder, item.key)
+                        .then(popup)
+                        .graphicsLayer {
+                            val o = reorder.offsetOf(item.key)
+                            translationX = o.x
+                            translationY = o.y
+                        },
+                ) {
+                    when (item) {
+                        is AppItem -> AppRow(item.app, vm.iconStyle, big = true, onClick = { vm.launch(item.app) }, onLongClick = null, lift = lift)
+                        is FolderItem -> FolderRow(vm, item.folder, big = true, onLongClick = null, lift = lift)
+                    }
+                }
+            }
+        }
+        vm.homeSuggestion?.let { app ->
+            item(key = "suggestion:" + app.key) {
+                WideCell { AppRow(app, vm.iconStyle, big = true, onClick = { vm.launch(app) }, onLongClick = { onAppMenu(app) }) }
+            }
+        }
+    }
+}
+
+/** Une case de la grille qui ne prend que la largeur de son contenu : l'appui long à côté ouvre les réglages. */
+@Composable
+private fun WideCell(content: @Composable () -> Unit) {
+    Box(Modifier.width(IntrinsicSize.Max)) { content() }
+}
+
+@Composable
+private fun Widget(vm: LauncherViewModel, onWidgetMenu: () -> Unit, railInside: Boolean = true) {
     val media = vm.media.takeIf { vm.showMedia && vm.mediaAccess }
     val mediaShown = media != null && !vm.mediaDismissed
     val density = LocalDensity.current
@@ -651,7 +804,7 @@ private fun Widget(vm: LauncherViewModel, onWidgetMenu: () -> Unit) {
                 val gap = 16.dp.roundToPx()
                 val cardWidth = 120.dp.roundToPx()
                 val card = if (mediaShown) cardWidth else 0
-                val rail = width - (RailTouchWidth + RailEdgeGap).roundToPx()
+                val rail = width - if (railInside) (RailTouchWidth + RailEdgeGap).roundToPx() else 0
                 val avail = width - 2 * edge
                 val known = wants.clock > 0f
                 val ref = ceil(maxOf(wants.clock / vm.clockSize, wants.date / vm.dateSize, wants.sleep)).toInt()
@@ -691,7 +844,7 @@ private fun Widget(vm: LauncherViewModel, onWidgetMenu: () -> Unit) {
                 }
             }
         } else {
-            Column(Modifier.padding(end = RailTouchWidth + RailEdgeGap)) {
+            Column(if (railInside) Modifier.padding(end = RailTouchWidth + RailEdgeGap) else Modifier) {
                 Box(Modifier.framed(editing, WidgetPart.CLOCK, inset)) { Clock(vm, onWidgetMenu, scale = vm.clockSize, trim = false, onFit = { editing.report(WidgetPart.CLOCK, vm.clockSize, it) }) }
                 if (vm.sleeping) SleepLine(compact = false)
                 Box(Modifier.framed(editing, WidgetPart.DATE, inset)) { InfoLine(vm, onWidgetMenu, compact = false, onFit = { editing.report(WidgetPart.DATE, vm.dateSize, it) }) }

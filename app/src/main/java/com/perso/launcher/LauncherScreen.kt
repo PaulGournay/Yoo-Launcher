@@ -131,6 +131,10 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.unit.Density
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
@@ -146,10 +150,18 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import kotlinx.coroutines.launch
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 val LocalInk = staticCompositionLocalOf { Color.White }
 val LocalIconBadge = staticCompositionLocalOf { false }
+val LocalWide = staticCompositionLocalOf { false }
+
+private const val LargeScreenScale = 1.15f
+private val ReadableWidth = 640.dp
+private val WidePopupWidth = 340.dp
+
+fun Modifier.readableWidth(wide: Boolean): Modifier = if (wide) fillMaxWidth().wrapContentWidth().widthIn(max = ReadableWidth) else this
 
 val Manrope = FontFamily(
     Font(R.font.manrope, FontWeight.ExtraLight),
@@ -197,9 +209,19 @@ private fun Typography.withFont(f: FontFamily) = Typography(
 @Composable
 fun paperColor(): Color = if (LocalInk.current.luminance() >= 0.5f) Color(0xFF111111) else Color(0xFFF7F7F7)
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LauncherScreen(vm: LauncherViewModel) {
+    val config = LocalConfiguration.current
+    val density = LocalDensity.current
+    val scaled = if (config.smallestScreenWidthDp >= LARGE_SCREEN_DP) Density(density.density * LargeScreenScale, density.fontScale) else density
+    CompositionLocalProvider(LocalWide provides (config.screenWidthDp >= LARGE_SCREEN_DP), LocalDensity provides scaled) {
+        LauncherContent(vm)
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun LauncherContent(vm: LauncherViewModel) {
     val ink = vm.inkColor
     val view = LocalView.current
     val calendarPermission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { vm.refreshEvent() }
@@ -656,6 +678,8 @@ private fun FolderPopup(vm: LauncherViewModel, onAppMenu: (AppEntry, String) -> 
         val anchorBottom = current.anchor.bottom - areaOrigin + margin
         val top = (if (anchorTop + cardH <= areaH) anchorTop else anchorBottom - cardH).coerceIn(0f, (areaH - cardH).coerceAtLeast(0f))
         val originY = if (cardH > 0) ((current.anchor.center.y - areaOrigin - top) / cardH).coerceIn(0f, 1f) else 0f
+        val cardW = if (LocalWide.current) min(with(density) { WidePopupWidth.toPx() }, constraints.maxWidth.toFloat()) else current.anchor.width - 2 * margin
+        val cardX = if (LocalWide.current) (current.anchor.left + margin).coerceIn(0f, (constraints.maxWidth - cardW - margin).coerceAtLeast(0f)) else current.anchor.left + margin
 
         Box(Modifier.fillMaxSize().onGloballyPositioned { areaOrigin = it.positionInRoot().y })
 
@@ -664,8 +688,8 @@ private fun FolderPopup(vm: LauncherViewModel, onAppMenu: (AppEntry, String) -> 
             enter = fadeIn(tween(150)) + scaleIn(tween(150), initialScale = 0.85f, transformOrigin = TransformOrigin(0.2f, originY)),
             exit = fadeOut(tween(250)) + scaleOut(tween(250), targetScale = 0.9f, transformOrigin = TransformOrigin(0.2f, originY)),
             modifier = Modifier
-                .offset { IntOffset((current.anchor.left + margin).roundToInt(), top.roundToInt()) }
-                .width(with(density) { (current.anchor.width - 2 * margin).toDp() }),
+                .offset { IntOffset(cardX.roundToInt(), top.roundToInt()) }
+                .width(with(density) { cardW.toDp() }),
         ) {
             Column(
                 Modifier
@@ -722,6 +746,7 @@ private fun AppPopupCard(vm: LauncherViewModel) {
     val margin = with(density) { 8.dp.toPx() }
     val top = WindowInsets.statusBars.getTop(density).toFloat()
     val bottom = WindowInsets.navigationBars.getBottom(density).toFloat()
+    val wideWidth = if (LocalWide.current) with(density) { WidePopupWidth.toPx() } else null
     var above by remember { mutableStateOf(true) }
 
     Layout(
@@ -800,7 +825,8 @@ private fun AppPopupCard(vm: LauncherViewModel) {
         },
     ) { measurables, constraints ->
         val anchor = current.anchor
-        val width = (anchor.width - 2 * margin).roundToInt().coerceIn(0, constraints.maxWidth)
+        val width = (wideWidth ?: (anchor.width - 2 * margin)).roundToInt().coerceIn(0, constraints.maxWidth)
+        val x = (anchor.left + margin).roundToInt().coerceAtMost(constraints.maxWidth - width - margin.roundToInt()).coerceAtLeast(0)
         val maxHeight = (constraints.maxHeight - top - bottom - 2 * margin).roundToInt().coerceAtLeast(0)
         val card = measurables.firstOrNull()?.measure(constraints.copy(minWidth = width, maxWidth = width, minHeight = 0, maxHeight = maxHeight))
             ?: return@Layout layout(constraints.maxWidth, constraints.maxHeight) {}
@@ -809,7 +835,7 @@ private fun AppPopupCard(vm: LauncherViewModel) {
         val y = if (fitsAbove) anchor.top - margin - card.height else anchor.bottom + margin
         val clamped = y.coerceIn(top, (constraints.maxHeight - bottom - card.height).coerceAtLeast(top))
         layout(constraints.maxWidth, constraints.maxHeight) {
-            card.place((anchor.left + margin).roundToInt(), clamped.roundToInt())
+            card.place(x, clamped.roundToInt())
         }
     }
 }
@@ -868,7 +894,8 @@ private fun Drawer(vm: LauncherViewModel, onLongPress: (AppEntry) -> Unit, onFol
             .background(paperColor().copy(alpha = 0.94f))
             .statusBarsPadding()
             .navigationBarsPadding()
-            .imePadding(),
+            .imePadding()
+            .readableWidth(LocalWide.current),
     ) {
         BasicTextField(
             value = vm.query,
@@ -1027,7 +1054,8 @@ private fun PickerScreen(
             .background(paperColor())
             .pointerInput(Unit) { detectTapGestures { } }
             .statusBarsPadding()
-            .navigationBarsPadding(),
+            .navigationBarsPadding()
+            .readableWidth(LocalWide.current),
     ) {
         Row(
             Modifier.fillMaxWidth().padding(start = 28.dp, end = 16.dp, top = 24.dp, bottom = 8.dp),

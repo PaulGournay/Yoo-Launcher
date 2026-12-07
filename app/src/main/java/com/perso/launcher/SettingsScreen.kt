@@ -115,6 +115,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.abs
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -139,6 +140,9 @@ private val InkSwatches = listOf(
 ).map { it.toInt() }
 
 private val HeaderHeight = 200.dp
+private val ShortHeaderHeight = 96.dp
+private const val ShortScreenDp = 500
+private const val PreviewPhoneWidth = 400f
 private val PinyonScript = FontFamily(Font(R.font.pinyon_script))
 private val PillThreshold = 120.dp
 private val LogoBarHeight = 44.dp
@@ -197,6 +201,8 @@ private fun SettingsPage(title: String, logo: LogoIntro?, content: @Composable C
     var logoCenter by remember { mutableFloatStateOf(0f) }
     val collapseDistance = { (logoCenter - barHeight / 2f).coerceAtLeast(1f) }
     val collapse = { (scroll.value / collapseDistance()).coerceIn(0f, 1f) }
+    val wide = LocalWide.current
+    val headerHeight = if (logo == null && wide && LocalConfiguration.current.screenHeightDp < ShortScreenDp) ShortHeaderHeight else HeaderHeight
     Box(Modifier.fillMaxSize().statusBarsPadding()) {
         Column(
             Modifier
@@ -206,7 +212,7 @@ private fun SettingsPage(title: String, logo: LogoIntro?, content: @Composable C
                 .navigationBarsPadding()
                 .padding(bottom = 24.dp),
         ) {
-            Box(Modifier.fillMaxWidth().height(HeaderHeight).then(if (logo != null) Modifier.zIndex(1f) else Modifier)) {
+            Box(Modifier.fillMaxWidth().height(headerHeight).then(if (logo != null) Modifier.zIndex(1f) else Modifier)) {
                 if (logo != null) AsciiGarden(logo, alpha = { (1f - collapse() * 2f).coerceIn(0f, 1f) }, modifier = Modifier.matchParentSize())
                 Column(
                     Modifier.fillMaxSize(),
@@ -257,7 +263,7 @@ private fun SettingsPage(title: String, logo: LogoIntro?, content: @Composable C
                     )
                 }
             }
-            content()
+            if (wide) Column(Modifier.readableWidth(true)) { content() } else content()
         }
         if (logo == null) AnimatedVisibility(
             visible = pinned,
@@ -392,6 +398,14 @@ private fun HomePage(vm: LauncherViewModel, onClose: () -> Unit, onEnableEvent: 
         icon = { drawBattery(it) },
         trailing = { Switch(checked = vm.showBattery, onCheckedChange = { vm.updateShowBattery(it) }) },
     ) { vm.updateShowBattery(!vm.showBattery) }
+    if (!vm.largeScreen) {
+        SettingRow(
+            "Autoriser la rotation",
+            "L'accueil passe en paysage avec le téléphone",
+            icon = { drawReset(it) },
+            trailing = { Switch(checked = vm.allowRotation, onCheckedChange = { vm.updateAllowRotation(it) }) },
+        ) { vm.updateAllowRotation(!vm.allowRotation) }
+    }
     SettingRow("Modifier le widget", icon = { drawUpDown(it) }) { onClose(); vm.startMovingWidget() }
     SettingRow("Modifier les favoris", icon = { drawStar(it) }) { onClose(); vm.editingFavorites = true }
 }
@@ -544,50 +558,67 @@ private fun ThemesPage(vm: LauncherViewModel, open: (Page) -> Unit, onEdit: (The
 private fun ReadyThemesPage(vm: LauncherViewModel, onEdit: (Theme) -> Unit) {
     val context = LocalContext.current
     val pager = rememberPagerState { ReadyThemes.size }
-    val previewHeight = (LocalConfiguration.current.screenHeightDp - 520).coerceIn(280, 440).dp
+    val config = LocalConfiguration.current
+    val screenHeight = config.screenHeightDp * config.densityDpi / 160f / LocalDensity.current.density
+    val side = LocalWide.current && config.screenWidthDp > config.screenHeightDp
+    val headerHeight = if (config.screenHeightDp < ShortScreenDp) ShortHeaderHeight else HeaderHeight
+    val previewHeight = if (side) (screenHeight - headerHeight.value - 80f).coerceIn(160f, 520f).dp else (screenHeight.roundToInt() - 520).coerceIn(280, 440).dp
     val page = previewHeight * 9f / 19f
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        HorizontalPager(
-            pager,
-            pageSize = PageSize.Fixed(page),
-            contentPadding = PaddingValues(horizontal = (maxWidth - page) / 2),
-            pageSpacing = 20.dp,
-        ) { index ->
-            val offset = abs(pager.currentPage - index + pager.currentPageOffsetFraction).coerceAtMost(1f)
-            ThemePreview(
-                vm, ReadyThemes[index],
-                Modifier.height(previewHeight).graphicsLayer {
-                    val k = 1f - 0.12f * offset
-                    scaleX = k
-                    scaleY = k
-                    alpha = 1f - 0.5f * offset
-                },
-            )
-        }
-    }
-    val theme = ReadyThemes[pager.currentPage]
-    Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(theme.name, fontSize = 20.sp, modifier = Modifier.padding(top = 14.dp))
-        Text("Horloge ${theme.clock.label} · Police ${theme.font.label}", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            repeat(ReadyThemes.size) { i ->
-                val on = i == pager.currentPage
-                Box(
-                    Modifier.size(if (on) 8.dp else 6.dp).align(Alignment.CenterVertically).clip(CircleShape)
-                        .background(MaterialTheme.colorScheme.onSurface.copy(alpha = if (on) 0.9f else 0.25f)),
+    val previews = @Composable { modifier: Modifier ->
+        BoxWithConstraints(modifier) {
+            HorizontalPager(
+                pager,
+                pageSize = PageSize.Fixed(page),
+                contentPadding = PaddingValues(horizontal = (maxWidth - page) / 2),
+                pageSpacing = 20.dp,
+            ) { index ->
+                val offset = abs(pager.currentPage - index + pager.currentPageOffsetFraction).coerceAtMost(1f)
+                ThemePreview(
+                    vm, ReadyThemes[index],
+                    Modifier.height(previewHeight).graphicsLayer {
+                        val k = 1f - 0.12f * offset
+                        scaleX = k
+                        scaleY = k
+                        alpha = 1f - 0.5f * offset
+                    },
                 )
             }
         }
     }
-    Column(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        FilledTonalButton(
-            onClick = {
-                vm.applyTheme(ReadyThemes[pager.currentPage])
-                toast(context, "Thème appliqué")
-            },
-            contentPadding = PaddingValues(horizontal = 32.dp, vertical = 16.dp),
-        ) { Text("✓ Appliquer le thème", fontSize = 17.sp) }
-        TextButton(onClick = { onEdit(ReadyThemes[pager.currentPage]) }) { Text("Personnaliser", fontSize = 16.sp) }
+    val details = @Composable {
+        val theme = ReadyThemes[pager.currentPage]
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(theme.name, fontSize = 20.sp, modifier = Modifier.padding(top = 14.dp))
+            Text("Horloge ${theme.clock.label} · Police ${theme.font.label}", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(Modifier.padding(top = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                repeat(ReadyThemes.size) { i ->
+                    val on = i == pager.currentPage
+                    Box(
+                        Modifier.size(if (on) 8.dp else 6.dp).align(Alignment.CenterVertically).clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = if (on) 0.9f else 0.25f)),
+                    )
+                }
+            }
+        }
+        Column(Modifier.fillMaxWidth().padding(top = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            FilledTonalButton(
+                onClick = {
+                    vm.applyTheme(ReadyThemes[pager.currentPage])
+                    toast(context, "Thème appliqué")
+                },
+                contentPadding = PaddingValues(horizontal = 32.dp, vertical = 16.dp),
+            ) { Text("✓ Appliquer le thème", fontSize = 17.sp) }
+            TextButton(onClick = { onEdit(ReadyThemes[pager.currentPage]) }) { Text("Personnaliser", fontSize = 16.sp) }
+        }
+    }
+    if (side) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            previews(Modifier.weight(1f))
+            Column(Modifier.weight(1f)) { details() }
+        }
+    } else {
+        previews(Modifier.fillMaxWidth())
+        details()
     }
 }
 
@@ -733,7 +764,7 @@ fun ThemePreview(vm: LauncherViewModel, theme: Theme, modifier: Modifier = Modif
     var imageDarkText by remember(theme.wallpaper, theme.wallFile) { mutableStateOf<Boolean?>(null) }
     val ink = theme.ink?.let { Color(it) } ?: imageDarkText?.let { if (it) Color.Black else Color.White } ?: vm.inkColor
     val density = LocalDensity.current
-    val screen = LocalConfiguration.current.screenWidthDp.toFloat()
+    val screen = if (LocalWide.current) PreviewPhoneWidth else LocalConfiguration.current.screenWidthDp.toFloat()
     val apps = vm.homeFavorites.filterIsInstance<AppItem>().take(6).map { it.app }
     BoxWithConstraints(modifier.aspectRatio(9f / 19f, matchHeightConstraintsFirst = true)) {
         val f = maxWidth.value / screen

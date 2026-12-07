@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -304,6 +305,7 @@ private class BouquetLayers(
     val headState: FloatArray,
     val grassAmp: Float,
     val grassTop: Int,
+    val width: Int,
     val height: Int,
 ) {
     fun updateHeads(p: Float) {
@@ -338,12 +340,13 @@ private fun smoothstep(e0: Float, e1: Float, x: Float): Float {
 
 private fun Sprite.uniform() = floatArrayOf(gx.toFloat(), gy.toFloat(), w.toFloat(), h.toFloat())
 
-private fun buildLayers(data: BouquetData, style: BouquetStyle, width: Int, veil: Boolean): BouquetLayers {
+private fun buildLayers(data: BouquetData, style: BouquetStyle, maxWidth: Int, maxHeight: Int, veil: Boolean): BouquetLayers {
     val n = data.flowers.size
     check(n <= 16)
     val cols = data.cols
     val rows = data.rows
-    val cellW = width / cols.toFloat()
+    val cellW = min(maxWidth / cols.toFloat(), maxHeight / (rows * RowRatio))
+    val width = if (cellW * cols < maxWidth) ceil(cellW * cols).toInt() else maxWidth
     val cellH = cellW * RowRatio
     val height = (rows * cellH).toInt().coerceAtLeast(1)
     val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -455,6 +458,7 @@ private fun buildLayers(data: BouquetData, style: BouquetStyle, width: Int, veil
         headState = FloatArray(2 * n),
         grassAmp = data.grassAmp * cellW,
         grassTop = floor(data.grass.gy * cellH).toInt(),
+        width = width,
         height = height,
     )
 }
@@ -472,11 +476,13 @@ fun Bouquet(
     val density = LocalDensity.current
     BoxWithConstraints(modifier) {
         val width = constraints.maxWidth
-        val layers by produceState<BouquetLayers?>(null, width, style, veil) {
-            value = withContext(Dispatchers.Default) { buildLayers(BouquetSource.load(context), style, width, veil) }
+        val height = constraints.maxHeight
+        val layers by produceState<BouquetLayers?>(null, width, height, style, veil) {
+            value = withContext(Dispatchers.Default) { buildLayers(BouquetSource.load(context), style, width, height, veil) }
         }
         val current = layers ?: return@BoxWithConstraints
-        Box(Modifier.fillMaxWidth().height(with(density) { current.height.toDp() }).align(Alignment.BottomCenter)) {
+        val layerWidth = if (current.width < width) Modifier.width(with(density) { current.width.toDp() }) else Modifier.fillMaxWidth()
+        Box(layerWidth.height(with(density) { current.height.toDp() }).align(Alignment.BottomEnd)) {
             Canvas(Modifier.fillMaxSize().graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }) {
                 val p = progress()
                 current.updateHeads(p)

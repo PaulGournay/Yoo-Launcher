@@ -1,6 +1,8 @@
 package com.perso.launcher
 
+import android.app.WallpaperManager
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.graphics.Color
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -8,6 +10,9 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.runtime.snapshotFlow
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private val vm: LauncherViewModel by viewModels()
@@ -18,7 +23,25 @@ class MainActivity : ComponentActivity() {
             statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
         )
+        lifecycleScope.launch {
+            snapshotFlow { vm.largeScreen || vm.allowRotation }.collect { rotates ->
+                requestedOrientation = if (rotates) ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED else ActivityInfo.SCREEN_ORIENTATION_NOSENSOR
+                centerWallpaper(rotates)
+            }
+        }
         setContent { LauncherScreen(vm) }
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        if (vm.largeScreen || vm.allowRotation) centerWallpaper(true)
+    }
+
+    /** Sans décalage demandé, Android montre le bord gauche d'un fond plus large que l'écran : on vise le centre de l'image carrée. */
+    private fun centerWallpaper(rotates: Boolean) {
+        val token = window.decorView.windowToken ?: return
+        val wallpapers = WallpaperManager.getInstance(this)
+        if (rotates) wallpapers.setWallpaperOffsets(token, 0.5f, 0.5f) else wallpapers.clearWallpaperOffsets(token)
     }
 
     override fun onResume() {
@@ -33,6 +56,6 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
-        vm.goHome()
+        if (!isChangingConfigurations) vm.goHome()
     }
 }
