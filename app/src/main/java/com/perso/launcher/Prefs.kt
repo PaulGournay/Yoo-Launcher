@@ -339,7 +339,7 @@ val ReadyThemes = listOf(
     Theme("Blanc", Wallpaper.BLANC, ClockStyle.THIN, ListFont.MANROPE, IconStyle.MONO, false, 0xFF000000.toInt()),
     Theme("Noir", Wallpaper.NOIR, ClockStyle.THIN, ListFont.MANROPE, IconStyle.MONO, false, 0xFFFFFFFF.toInt()),
     Theme("Jardin nuit", Wallpaper.NOIR, ClockStyle.BUTLER, ListFont.BUTLER, IconStyle.MONO, false, 0xFFFFFFFF.toInt(), garden = BouquetStyle.NUIT),
-    Theme("Jardin jour", Wallpaper.CREME, ClockStyle.BUTLER, ListFont.BUTLER, IconStyle.MONO, false, 0xFF1A1A1A.toInt(), garden = BouquetStyle.JOUR),
+    Theme("Jardin jour", Wallpaper.BLANC, ClockStyle.BUTLER, ListFont.BUTLER, IconStyle.MONO, false, 0xFF1A1A1A.toInt(), garden = BouquetStyle.JOUR),
 )
 
 enum class MediaPlacement(val label: String) { BELOW("En dessous"), BESIDE("À droite") }
