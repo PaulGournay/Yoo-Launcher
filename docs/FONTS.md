@@ -23,5 +23,15 @@ Toutes dans `app/src/main/res/font/`. Licence lue dans les métadonnées de chaq
 | `clock_doto.ttf` | Doto Black, points ronds (instance fixe de la police variable) | Oliver Lalan | SIL OFL 1.1 |
 | `clock_holtwood_one_sc.ttf` | Holtwood One SC | Vernon Adams | SIL OFL 1.1 |
 | `clock_dseg14_italic.ttf` | DSEG14 Classic Italic | Keshikan | SIL OFL 1.1 |
+| `clock_monoton.ttf` | Monoton | Vernon Adams | SIL OFL 1.1 |
+| `clock_silkscreen.ttf` | Silkscreen | Jason Kottke | SIL OFL 1.1 |
+| `clock_saira_stencil_one.ttf` | Saira Stencil One | Hector Gatti (Omnibus-Type) | SIL OFL 1.1 |
+| `clock_major_mono_display.ttf` | Major Mono Display | Emre Parlak | SIL OFL 1.1 |
+| `clock_caveat.ttf` | Caveat SemiBold (instance fixe de la police variable) | Pablo Impallari (Impallari Type) | SIL OFL 1.1 |
+| `clock_michroma.ttf` | Michroma | Vernon Adams | SIL OFL 1.1 |
+| `clock_poiret_one.ttf` | Poiret One | Denis Masharov | SIL OFL 1.1 |
+| `clock_bungee_outline.ttf` | Bungee Outline | David Jonathan Ross | SIL OFL 1.1 |
+| `clock_vt323.ttf` | VT323 | Peter Hull | SIL OFL 1.1 |
+| `clock_shrikhand.ttf` | Shrikhand | Jonny Pinhorn | SIL OFL 1.1 |
 
 Les textes complets des licences : [SIL OFL 1.1](https://openfontlicense.org), [CC0](https://creativecommons.org/publicdomain/zero/1.0/).
