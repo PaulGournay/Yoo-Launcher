@@ -15,6 +15,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
@@ -585,5 +586,6 @@ fun HomeBouquet(style: BouquetStyle, running: Boolean) {
         }
     }
 
-    Bouquet(style, progress = { growth.value }, tick = { tick }, wind = { windClock }, modifier = Modifier.fillMaxSize())
+    // Opaque cells and the veil are painted in style.background; the system wallpaper can be dimmed (e.g. Honor dark mode), so paint it ourselves.
+    Bouquet(style, progress = { growth.value }, tick = { tick }, wind = { windClock }, modifier = Modifier.fillMaxSize().background(style.background))
 }
