@@ -92,13 +92,21 @@ class Prefs(context: Context) {
         get() = sp.getFloat("favoritesGap", DefaultFavoritesGap)
         set(v) = sp.edit { putFloat("favoritesGap", v) }
 
+    var favoriteIconSize: Float
+        get() = sp.getFloat("favoriteIconSize", 1f)
+        set(v) = sp.edit { putFloat("favoriteIconSize", v) }
+
+    var favoriteLabelSize: Float
+        get() = sp.getFloat("favoriteLabelSize", 1f)
+        set(v) = sp.edit { putFloat("favoriteLabelSize", v) }
+
     var searchLaunches: Map<String, Int>
         get() = sp.getString("searchLaunches", "")!!.split('\n').filter { it.isNotEmpty() }
             .associate { line -> line.split('\t').let { it[0] to it[1].toInt() } }
         set(v) = sp.edit { putString("searchLaunches", v.entries.joinToString("\n") { "${it.key}\t${it.value}" }) }
 
     var suggestUsed: Boolean
-        get() = sp.getBoolean("suggestUsed", true)
+        get() = sp.getBoolean("suggestUsed", false)
         set(v) = sp.edit { putBoolean("suggestUsed", v) }
 
     var sortByUsage: Boolean
@@ -240,6 +248,8 @@ class Prefs(context: Context) {
 private const val SEP = ";"
 
 const val DefaultFavoritesGap = 20f
+const val MinFavoriteSize = 0.7f
+const val MaxFavoriteSize = 2f
 
 data class Folder(val id: String, val name: String, val apps: List<String>, val inList: Boolean, val icon: String? = null)
 
@@ -249,32 +259,32 @@ enum class ClockStyle(val label: String, val font: Int? = null, val size: Int = 
     RELIEF("Relief"),
     BOLD("Gras"),
     THIN("Fin"),
-    CAVIAR("Caviar", R.font.clock_caviar_dreams, 76),
+    CAVIAR("Quicksand", R.font.clock_quicksand_light, 83),
     CREATO("Creato", R.font.clock_creato_thin, 80),
-    BUTLER("Butler", R.font.clock_butler_light, 80),
-    BODONI("Bodoni", R.font.clock_bodoni_xt, 74),
-    GROTESK("Grotesk", R.font.clock_alte_haas, 72),
-    COOLVETICA("Coolvetica", R.font.clock_coolvetica, 84),
+    BUTLER("Bellefair", R.font.clock_bellefair, 85),
+    BODONI("Bodoni", R.font.clock_libre_bodoni_bold, 65),
+    GROTESK("Hanken", R.font.clock_hanken_grotesk, 74),
+    COOLVETICA("Archivo", R.font.clock_archivo, 84),
     BEBAS("Bebas", R.font.bebas_neue, 100),
     DUNE("Dune", R.font.clock_dune_rise, 64),
     NEUROPOL("Neuropol", R.font.clock_neuropol, 56),
-    NASA("Nasa", R.font.clock_nasalization, 60),
+    NASA("Audiowide", R.font.clock_audiowide, 58),
     NK57("NK57", R.font.clock_nk57, 80),
     SONO("Sono", R.font.clock_sono_light, 64),
-    DIGITAL("Digital", R.font.clock_digital7, 88),
-    LCD("LCD", R.font.clock_lcd, 80),
-    MATRIX("Matrix", R.font.clock_dot_matrix, 72),
-    FRESHMAN("Freshman", R.font.clock_freshman, 68),
+    DIGITAL("Digital", R.font.clock_dseg7, 60),
+    LCD("LCD", R.font.clock_dseg14_italic, 64),
+    MATRIX("Matrix", R.font.clock_doto, 63),
+    FRESHMAN("Holtwood", R.font.clock_holtwood_one_sc, 73),
 }
 
 enum class ListFont(val label: String, val font: Int) {
     MANROPE("Manrope", R.font.manrope),
-    GROTESK("Grotesk", R.font.clock_alte_haas),
-    CAVIAR("Caviar", R.font.clock_caviar_dreams),
-    BUTLER("Butler", R.font.clock_butler_light),
+    GROTESK("Hanken", R.font.clock_hanken_grotesk),
+    CAVIAR("Quicksand", R.font.clock_quicksand_light),
+    BUTLER("Bellefair", R.font.clock_bellefair),
     CREATO("Creato", R.font.clock_creato_thin),
     SONO("Sono", R.font.clock_sono_light),
-    COOLVETICA("Coolvetica", R.font.clock_coolvetica),
+    COOLVETICA("Archivo", R.font.clock_archivo),
     NK57("NK57", R.font.clock_nk57),
 }
 

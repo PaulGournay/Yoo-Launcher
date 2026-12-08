@@ -11,13 +11,13 @@
 
 <p align="center">
   <b>Un écran d'accueil Android minimaliste, perso, et qui ne parle à personne.</b><br>
-  Pas d'internet. Pas de pub. Pas de compte. Juste tes applis, une belle horloge et ta musique.
+  Pas de pub. Pas de compte. Pas de pisteur. Juste tes applis, une belle horloge et ta musique.
 </p>
 
 <p align="center">
   <img alt="Android 13+" src="https://img.shields.io/badge/Android-13%2B-3DDC84?logo=android&logoColor=white">
   <img alt="Kotlin" src="https://img.shields.io/badge/Kotlin-Compose-7F52FF?logo=kotlin&logoColor=white">
-  <img alt="Zéro internet" src="https://img.shields.io/badge/permission%20INTERNET-aucune-black">
+  <img alt="Internet seulement pour les mises à jour" src="https://img.shields.io/badge/internet-seulement%20pour%20les%20mises%20%C3%A0%20jour-black">
 </p>
 
 ---
@@ -26,12 +26,12 @@
 
 Yoo Launcher remplace l'écran d'accueil de ton téléphone par une seule liste, propre, que tu parcours du pouce avec une barre de lettres sur le côté. Tout le reste disparaît jusqu'à ce que tu en aies besoin.
 
-Et surtout : **l'appli n'a pas la permission internet**. Rien ne sort de ton téléphone, jamais. Tes réglages, tes stats d'usage, tes thèmes restent chez toi.
+Et surtout : **rien ne sort de ton téléphone**. L'appli a la permission internet pour une seule chose : quand tu appuies sur « Chercher une mise à jour », elle fait une requête à GitHub pour lire la dernière version publiée, et télécharge l'APK si tu choisis de l'installer. Aucune vérification en arrière-plan, aucune statistique envoyée. Tes réglages, tes stats d'usage, tes thèmes restent chez toi.
 
 ## Ce qu'il sait faire
 
 **L'accueil**
-- 🕐 **19 horloges** au choix (Fin, Gras, Relief, Bebas, LCD, Matrix, Freshman…), qui se recadrent toutes seules
+- 🕐 **19 horloges** au choix (Fin, Gras, Relief, Bebas, LCD, Matrix, Holtwood…), qui se recadrent toutes seules
 - 📅 Ton **prochain événement** d'agenda sous la date, et la batterie
 - 🎵 Un **lecteur de musique** qui apparaît quand ça joue (à côté ou sous l'horloge) et qui s'efface d'un glissement
 - 🎧 Tes **applis de musique en haut** dès que tu branches un casque
@@ -52,10 +52,16 @@ Et surtout : **l'appli n'a pas la permission internet**. Rien ne sort de ton té
 **Le reste**
 - 📦 **Sauvegarde / restauration** dans un fichier JSON lisible (dans Téléchargements), pour changer de téléphone en deux secondes
 - ⚙️ Réglages tout en bas de la barre de lettres
+- 🔄 **Mise à jour sur demande** : Réglages → Paramètres avancés → Chercher une mise à jour
 
 ## L'installer
 
-Télécharge l'APK de la dernière [release](../../releases), installe-le, puis choisis **Yoo Launcher** comme écran d'accueil par défaut.
+1. Sur ton téléphone, télécharge l'APK de la dernière [release](../../releases).
+2. Ouvre-le. Android demande d'autoriser ton navigateur à installer des applis : accepte.
+3. Si Play Protect affiche « Appli non analysée », choisis **Analyser l'appli** (« Scan app »), puis **Installer**.
+4. Appuie sur le bouton Accueil et choisis **Yoo Launcher** comme écran d'accueil par défaut.
+
+Les versions suivantes s'installent depuis l'appli : Réglages → Paramètres avancés → Chercher une mise à jour. La première fois, Android te demande d'autoriser Yoo à installer des applis.
 
 Pour le lecteur de musique, autorise l'accès aux notifications. Pour les suggestions et le tri, autorise l'accès aux données d'utilisation (Réglages → Productivité te guide).
 
@@ -66,11 +72,13 @@ Pour le lecteur de musique, autorise l'accès aux notifications. Pour les sugges
 adb install -r app/build/outputs/apk/release/app-release.apk
 ```
 
+La release est signée avec ta propre clé : mets `YOO_STORE_FILE`, `YOO_STORE_PASSWORD`, `YOO_KEY_ALIAS` et `YOO_KEY_PASSWORD` dans `~/.gradle/gradle.properties`, sinon la compilation s'arrête.
+
 Android 13 minimum, Kotlin + Jetpack Compose, aucune dépendance en dehors d'AndroidX.
 
 ## Crédits
 
-- **Polices** : Manrope, Bebas Neue, Big Shoulders et Pinyon Script (SIL Open Font License), plus des polices d'horloge venues de DaFont. Coolvetica, Nasalization et Digital 7 sont gratuites pour un usage personnel seulement.
+- **Polices** : Manrope, Bebas Neue, Big Shoulders, Pinyon Script, Archivo, Audiowide, DSEG7 et d'autres : la liste complète avec leurs licences est dans [docs/FONTS.md](docs/FONTS.md).
 - **Fonds d'écran** : photos CC0 (Wikimedia Commons, copies Unsplash) de Christopher Burns, Darren Coleshill, adrian aows, Austin Schmid et Matt Alaniz. Le fond Papier est fait maison.
 
 ---

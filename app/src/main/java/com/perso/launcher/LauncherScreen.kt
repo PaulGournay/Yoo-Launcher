@@ -150,6 +150,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
 import kotlinx.coroutines.launch
+import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 
@@ -473,6 +474,8 @@ fun AppIcon(app: AppEntry, style: IconStyle, size: Dp) {
     }
 }
 
+val BigRowHeight = 56.dp
+
 private val Grayscale = ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) })
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -486,6 +489,8 @@ fun ItemRow(
     modifier: Modifier = Modifier,
     highlighted: Boolean = false,
     lift: Float = 0f,
+    iconScale: Float = 1f,
+    labelScale: Float = 1f,
     icon: @Composable (Dp) -> Unit,
 ) {
     val ink = LocalInk.current
@@ -497,17 +502,17 @@ fun ItemRow(
             .clip(RoundedCornerShape(12.dp))
             .background(if (highlighted) ink.copy(alpha = 0.1f) else Color.Transparent)
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .then(if (big) Modifier.height(56.dp).padding(start = 32.dp, end = 16.dp) else Modifier.padding(horizontal = 16.dp, vertical = 8.dp)),
+            .then(if (big) Modifier.height(BigRowHeight * max(iconScale, labelScale)).padding(start = 32.dp, end = 16.dp) else Modifier.padding(horizontal = 16.dp, vertical = 8.dp)),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (showIcon) {
-            icon(if (big) 24.dp else 26.dp)
+            icon(if (big) 24.dp * iconScale else 26.dp)
             Spacer(Modifier.width(if (big) 32.dp else 20.dp))
         }
         Text(
             label,
             color = ink,
-            fontSize = if (big) 17.sp else 16.sp,
+            fontSize = if (big) 17.sp * labelScale else 16.sp,
             fontWeight = FontWeight.Light,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
@@ -525,10 +530,12 @@ fun AppRow(
     modifier: Modifier = Modifier,
     highlighted: Boolean = false,
     lift: Float = 0f,
-) = ItemRow(app.label, iconStyle != IconStyle.NONE, big, onClick, onLongClick, modifier, highlighted, lift) { AppIcon(app, iconStyle, it) }
+    iconScale: Float = 1f,
+    labelScale: Float = 1f,
+) = ItemRow(app.label, iconStyle != IconStyle.NONE, big, onClick, onLongClick, modifier, highlighted, lift, iconScale, labelScale) { AppIcon(app, iconStyle, it) }
 
 @Composable
-fun FolderRow(vm: LauncherViewModel, folder: Folder, big: Boolean, onLongClick: (() -> Unit)?, lift: Float = 0f) {
+fun FolderRow(vm: LauncherViewModel, folder: Folder, big: Boolean, onLongClick: (() -> Unit)?, lift: Float = 0f, iconScale: Float = 1f, labelScale: Float = 1f) {
     var bounds by remember { mutableStateOf(Rect.Zero) }
     ItemRow(
         folder.name,
@@ -538,6 +545,8 @@ fun FolderRow(vm: LauncherViewModel, folder: Folder, big: Boolean, onLongClick: 
         onLongClick = onLongClick,
         modifier = Modifier.onGloballyPositioned { bounds = it.boundsInRoot() },
         lift = lift,
+        iconScale = iconScale,
+        labelScale = labelScale,
     ) { FolderIcon(vm, folder, it) }
 }
 

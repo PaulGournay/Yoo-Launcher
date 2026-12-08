@@ -603,32 +603,45 @@ private fun HomeContent(vm: LauncherViewModel, onAppMenu: (AppEntry) -> Unit, on
             onReorder = vm::reorderFavorites,
         )
         val haptic = LocalHapticFeedback.current
-        LazyColumn(state = listState, userScrollEnabled = false, contentPadding = PaddingValues(top = min(vm.favoritesGap, FavoritesPadding).dp, bottom = FavoritesPadding.dp)) {
-            items(reorder.arrange(favorites) { it.key }, key = { it.key }) { item ->
-                val lift = reorder.liftOf(item.key)
-                var bounds by remember { mutableStateOf(Rect.Zero) }
-                val popup = if (vm.popupOnSwipe && item is AppItem) {
-                    Modifier
-                        .onGloballyPositioned { bounds = it.boundsInRoot() }
-                        .swipeRight(item) {
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            vm.openAppPopup(item.app, bounds)
+        val suggestion = vm.homeSuggestion
+        BoxWithConstraints(Modifier.weight(1f)) {
+            val rows = favorites.size + if (suggestion != null) 1 else 0
+            val limit = if (rows == 0) MaxFavoriteSize else with(LocalDensity.current) {
+                val room = maxHeight.toPx() - (min(vm.favoritesGap, FavoritesPadding) + FavoritesPadding).dp.toPx() - rows
+                (floor(room / (rows * BigRowHeight.toPx()) * 20) / 20).coerceIn(1f, MaxFavoriteSize)
+            }
+            SideEffect { vm.favoriteSizeLimit = limit }
+            val icon = min(vm.favoriteIconSize, limit)
+            val label = min(vm.favoriteLabelSize, limit)
+            Column(Modifier.fillMaxSize()) {
+                LazyColumn(state = listState, userScrollEnabled = false, contentPadding = PaddingValues(top = min(vm.favoritesGap, FavoritesPadding).dp, bottom = FavoritesPadding.dp)) {
+                    items(reorder.arrange(favorites) { it.key }, key = { it.key }) { item ->
+                        val lift = reorder.liftOf(item.key)
+                        var bounds by remember { mutableStateOf(Rect.Zero) }
+                        val popup = if (vm.popupOnSwipe && item is AppItem) {
+                            Modifier
+                                .onGloballyPositioned { bounds = it.boundsInRoot() }
+                                .swipeRight(item) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    vm.openAppPopup(item.app, bounds)
+                                }
+                        } else {
+                            Modifier
                         }
-                } else {
-                    Modifier
-                }
-                Box(reorderableItem(reorder, item.key).then(popup)) {
-                    when (item) {
-                        is AppItem -> AppRow(item.app, vm.iconStyle, big = true, onClick = { vm.launch(item.app) }, onLongClick = null, lift = lift)
-                        is FolderItem -> FolderRow(vm, item.folder, big = true, onLongClick = null, lift = lift)
+                        Box(reorderableItem(reorder, item.key).then(popup)) {
+                            when (item) {
+                                is AppItem -> AppRow(item.app, vm.iconStyle, big = true, onClick = { vm.launch(item.app) }, onLongClick = null, lift = lift, iconScale = icon, labelScale = label)
+                                is FolderItem -> FolderRow(vm, item.folder, big = true, onLongClick = null, lift = lift, iconScale = icon, labelScale = label)
+                            }
+                        }
                     }
                 }
+                suggestion?.let { app ->
+                    AppRow(app, vm.iconStyle, big = true, onClick = { vm.launch(app) }, onLongClick = { onAppMenu(app) }, iconScale = icon, labelScale = label)
+                }
+                Spacer(Modifier.weight(1f).onSizeChanged { free = it.height })
             }
         }
-        vm.homeSuggestion?.let { app ->
-            AppRow(app, vm.iconStyle, big = true, onClick = { vm.launch(app) }, onLongClick = { onAppMenu(app) })
-        }
-        Spacer(Modifier.weight(1f).onSizeChanged { free = it.height })
         }
     }
 }
@@ -650,6 +663,7 @@ private fun WideHomeContent(vm: LauncherViewModel, grid: LazyGridState, onAppMen
         },
         onReorder = vm::reorderFavorites,
     )
+    SideEffect { vm.favoriteSizeLimit = MaxFavoriteSize }
     val bars = WindowInsets.systemBars.asPaddingValues()
     val full: LazyGridItemSpanScope.() -> GridItemSpan = { GridItemSpan(maxLineSpan) }
     LazyVerticalGrid(
@@ -727,15 +741,15 @@ private fun WideHomeContent(vm: LauncherViewModel, grid: LazyGridState, onAppMen
                         },
                 ) {
                     when (item) {
-                        is AppItem -> AppRow(item.app, vm.iconStyle, big = true, onClick = { vm.launch(item.app) }, onLongClick = null, lift = lift)
-                        is FolderItem -> FolderRow(vm, item.folder, big = true, onLongClick = null, lift = lift)
+                        is AppItem -> AppRow(item.app, vm.iconStyle, big = true, onClick = { vm.launch(item.app) }, onLongClick = null, lift = lift, iconScale = vm.favoriteIconSize, labelScale = vm.favoriteLabelSize)
+                        is FolderItem -> FolderRow(vm, item.folder, big = true, onLongClick = null, lift = lift, iconScale = vm.favoriteIconSize, labelScale = vm.favoriteLabelSize)
                     }
                 }
             }
         }
         vm.homeSuggestion?.let { app ->
             item(key = "suggestion:" + app.key) {
-                WideCell { AppRow(app, vm.iconStyle, big = true, onClick = { vm.launch(app) }, onLongClick = { onAppMenu(app) }) }
+                WideCell { AppRow(app, vm.iconStyle, big = true, onClick = { vm.launch(app) }, onLongClick = { onAppMenu(app) }, iconScale = vm.favoriteIconSize, labelScale = vm.favoriteLabelSize) }
             }
         }
     }

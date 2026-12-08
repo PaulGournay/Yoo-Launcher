@@ -21,6 +21,7 @@ import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.min
 import android.app.AppOpsManager
 import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
@@ -186,6 +187,11 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     var mediaSize by mutableStateOf(prefs.mediaSize); private set
     var artSize by mutableStateOf(prefs.artSize); private set
     var favoritesGap by mutableStateOf(prefs.favoritesGap); private set
+    var favoriteIconSize by mutableStateOf(prefs.favoriteIconSize); private set
+    var favoriteLabelSize by mutableStateOf(prefs.favoriteLabelSize); private set
+    var favoriteSizeLimit by mutableStateOf(MaxFavoriteSize)
+    val shownFavoriteIconSize get() = min(favoriteIconSize, favoriteSizeLimit)
+    val shownFavoriteLabelSize get() = min(favoriteLabelSize, favoriteSizeLimit)
     var movingWidget by mutableStateOf(false); private set
     private var searchLaunches by mutableStateOf(prefs.searchLaunches)
     var suggestUsed by mutableStateOf(prefs.suggestUsed); private set
@@ -524,6 +530,8 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         mediaSize = prefs.mediaSize
         artSize = prefs.artSize
         favoritesGap = prefs.favoritesGap
+        favoriteIconSize = prefs.favoriteIconSize
+        favoriteLabelSize = prefs.favoriteLabelSize
         searchLaunches = prefs.searchLaunches
         musicKeys = prefs.musicApps
         suggestUsed = prefs.suggestUsed
@@ -598,6 +606,14 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     fun resizeMedia(v: Float) { mediaSize = v }
     fun resizeArt(v: Float) { artSize = v }
     fun moveFavorites(v: Float) { favoritesGap = v }
+
+    fun resizeFavoriteIcons(v: Float) { favoriteIconSize = v }
+    fun resizeFavoriteLabels(v: Float) { favoriteLabelSize = v }
+
+    fun saveFavoriteSizes() {
+        prefs.favoriteIconSize = favoriteIconSize
+        prefs.favoriteLabelSize = favoriteLabelSize
+    }
 
     fun saveWidgetSizes() {
         prefs.clockSize = clockSize
