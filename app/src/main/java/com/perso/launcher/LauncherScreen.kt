@@ -1028,6 +1028,20 @@ private fun Drawer(vm: LauncherViewModel, onLongPress: (AppEntry) -> Unit, onFol
                         FolderRow(vm, item.folder, big = false, onLongClick = { onFolderMenu(item.folder.id) })
                     }
                 }
+                if (vm.searchResults.isEmpty() && folders.isEmpty() && contacts.isEmpty() && computed == null && actions.isEmpty()) {
+                    vm.storeApp?.let { store ->
+                        item(key = "smart:store") {
+                            ItemRow("Play Store : « $typed »", showIcons, big = false, onClick = { vm.searchStore(typed) }, onLongClick = null) {
+                                AppIcon(store, vm.iconStyle, it)
+                            }
+                        }
+                    }
+                    item(key = "smart:web") {
+                        ItemRow("Web : « $typed »", showIcons, big = false, onClick = { vm.searchWeb(typed) }, onLongClick = null) {
+                            Glyph(Modifier.size(it)) { c -> drawMagnifier(c) }
+                        }
+                    }
+                }
             }
         }
     }

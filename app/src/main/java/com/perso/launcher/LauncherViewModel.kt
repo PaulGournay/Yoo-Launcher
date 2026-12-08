@@ -1206,6 +1206,12 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
 
     fun openContact(contact: ContactHit) = start(Intent(Intent.ACTION_VIEW, contact.uri))
 
+    val storeApp get() = allApps.firstOrNull { it.component.packageName == "com.android.vending" }
+
+    fun searchStore(query: String) = start(Intent(Intent.ACTION_VIEW, Uri.parse("market://search?c=apps&q=" + Uri.encode(query))))
+
+    fun searchWeb(query: String) = start(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.google.com/search?q=" + Uri.encode(query))))
+
     fun dial(number: String) = start(Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", number, null)))
 
     fun sms(number: String) = start(Intent(Intent.ACTION_SENDTO, Uri.fromParts("smsto", number, null)))
