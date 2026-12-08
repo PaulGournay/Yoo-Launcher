@@ -9,61 +9,135 @@
   </picture>
 </p>
 
+<h3 align="center">L'écran d'accueil qui fleurit quand tu lâches ton téléphone.</h3>
+
 <p align="center">
-  <b>Un écran d'accueil Android minimaliste, perso, et qui ne parle à personne.</b><br>
-  Pas de pub. Pas de compte. Pas de pisteur. Juste tes applis, une belle horloge et ta musique.
+  Un launcher Android minimaliste, avec un vrai jardin vivant en fond.<br>
+  Plus tu scrolles sur les réseaux, plus tes fleurs fanent. Chaque nuit, elles repoussent.
 </p>
 
 <p align="center">
   <img alt="Android 13+" src="https://img.shields.io/badge/Android-13%2B-3DDC84?logo=android&logoColor=white">
-  <img alt="Kotlin" src="https://img.shields.io/badge/Kotlin-Compose-7F52FF?logo=kotlin&logoColor=white">
-  <img alt="Internet seulement pour les mises à jour" src="https://img.shields.io/badge/internet-seulement%20pour%20les%20mises%20%C3%A0%20jour-black">
+  <img alt="Kotlin Compose" src="https://img.shields.io/badge/Kotlin-Compose-7F52FF?logo=kotlin&logoColor=white">
+  <img alt="Sans pub ni pisteur" src="https://img.shields.io/badge/pub%20%26%20pisteurs-z%C3%A9ro-black">
+  <img alt="Gratuit et open source" src="https://img.shields.io/badge/gratuit-open%20source-2ea44f">
 </p>
+
+<p align="center">
+  <a href="../../releases/latest"><b>⬇️ Télécharger la dernière version</b></a>
+</p>
+
+<p align="center">
+  <img src="docs/eclosion.gif" alt="Le bouquet éclot quand on déverrouille" width="270">
+  &nbsp;&nbsp;
+  <img src="docs/fanage.gif" alt="Les fleurs fanent avec le temps passé sur les réseaux" width="270">
+</p>
+<p align="center"><sub>À gauche : le bouquet éclot à chaque déverrouillage. À droite : ce qu'il devient après trop de scroll.</sub></p>
 
 ---
 
-## Yoo, c'est quoi ?
+## Pourquoi Yoo ?
 
-Yoo Launcher remplace l'écran d'accueil de ton téléphone par une seule liste, propre, que tu parcours du pouce avec une barre de lettres sur le côté. Tout le reste disparaît jusqu'à ce que tu en aies besoin.
+🌸 **Un jardin qui te ressemble.** Des lys dessinés en 3D puis convertis en caractères ASCII, qui éclosent en 32 étapes à chaque déverrouillage pendant que l'herbe ondule au vent. Aucun autre launcher n'a ça.
 
-Et surtout : **rien ne sort de ton téléphone**. L'appli a la permission internet pour une seule chose : quand tu appuies sur « Chercher une mise à jour », elle fait une requête à GitHub pour lire la dernière version publiée, et télécharge l'APK si tu choisis de l'installer. Aucune vérification en arrière-plan, aucune statistique envoyée. Tes réglages, tes stats d'usage, tes thèmes restent chez toi.
+🥀 **Un miroir de ton temps d'écran, sans chiffres.** Instagram, TikTok, YouTube, Snapchat… dès 15 minutes de réseaux dans la journée, les couleurs ternissent. À 2 heures, les têtes penchent et les pétales tombent dans l'herbe. Tu vois d'un coup d'œil où en est ta journée, sans appli de « bien-être » ni notification culpabilisante.
 
-## Ce qu'il sait faire
+🧘 **Rien de superflu.** Une horloge, ton agenda, ta musique, tes favoris, une barre de lettres. Tout le reste reste caché jusqu'à ce que tu en aies besoin.
 
-**L'accueil**
-- 🕐 **29 horloges** au choix (Fin, Gras, Relief, Bebas, LCD, Matrix, Holtwood, Monoton, VT323, Caveat…), qui se recadrent toutes seules
-- 📅 Ton **prochain événement** d'agenda sous la date, et la batterie
-- 🎵 Un **lecteur de musique** qui apparaît quand ça joue (à côté ou sous l'horloge) et qui s'efface d'un glissement
-- 🎧 Tes **applis de musique en haut** dès que tu branches un casque
-- ⭐ Tes **favoris**, plus **une seule suggestion** quand c'est vraiment l'heure de l'appli que tu ouvres d'habitude
+🔒 **Rien ne sort de ton téléphone.** Pas de compte, pas de pub, pas de statistiques envoyées. Ton temps d'écran est calculé sur le téléphone et n'en sort jamais.
 
-**Trouver une appli**
-- 🔤 **Barre de lettres** : glisse le pouce, la liste suit avec une vague
-- 🔎 **Recherche** d'un glissement vers le haut, avec tes applis fréquentes
-- 📊 Chaque lettre **triée par utilisation** (statistiques Android, calculées sur le téléphone)
-- 📁 Dossiers, renommage, applis masquées, packs d'icônes, icônes au trait en gris
+## Tout ce qu'il sait faire
 
-**Thèmes**
-- 🎨 **6 thèmes prêts** : Papier, Nuit, Aube, Sable, Océan, Rétro, chacun avec son fond, son horloge, sa police et sa couleur
-- ✏️ Un **éditeur avec aperçu en direct** : icônes, horloge, police, couleur, fond
-- 💾 **Mes thèmes** pour garder tes créations, et un **historique** pour revenir au thème d'avant en un appui
-- 🔒 Seul le fond de l'accueil change, ton écran verrouillé reste tel quel
+### 🌷 Le jardin
+- Bouquet de **lys en 3D rendus en ASCII**, en version jour (fond blanc) et nuit (fond noir)
+- **Éclosion animée** à chaque déverrouillage, herbe qui ondule au vent
+- **Fleurs qui fanent** avec ton temps sur les réseaux : seuil réglable de 30 min à 4 h, liste d'applis modifiable, retour à zéro chaque nuit
+- Couleurs **plus vives** les jours où tu ne scrolles pas
+- Bouton **« Voir l'effet »** pour voir le bouquet faner puis refleurir en quelques secondes
+- **Halo** autour de tes favoris pour qu'ils restent lisibles par-dessus les fleurs
 
-**Le reste**
-- 📦 **Sauvegarde / restauration** dans un fichier JSON lisible (dans Téléchargements), pour changer de téléphone en deux secondes
-- ⚙️ Réglages tout en bas de la barre de lettres
-- 🔄 **Mise à jour sur demande** : Réglages → Paramètres avancés → Chercher une mise à jour
+<p align="center">
+  <img src="docs/jour.png" alt="Thème Jardin jour" width="260">
+  &nbsp;&nbsp;
+  <img src="docs/nuit.png" alt="Thème Jardin nuit" width="260">
+</p>
+
+### 🏠 L'accueil
+- **29 horloges** : Fin, Gras, Relief, Bebas, LCD, Matrix, Monoton, VT323, Caveat, Shrikhand, Bungee Outline… Elles se recadrent toutes seules.
+- Ton **prochain événement d'agenda** et ta batterie sous l'heure
+- Widget **déplaçable** où tu veux sur l'écran
+- **Mode paysage** sur téléphone (en option) et **mode tablette** automatique, avec les favoris sur deux colonnes
+
+### ⭐ Les favoris
+- **Glisser-déposer** directement sur l'accueil : appui long, on soulève, on dépose
+- **Taille des icônes et des noms** réglable séparément, plafonnée pour que tout tienne à l'écran
+- **Glisse un favori vers la droite** : ses raccourcis et ses notifications dans une pop-up
+- Suggestion de l'appli que tu ouvres d'habitude à cette heure-là, si tu l'actives
+
+### 🎵 La musique
+- **Lecteur** qui apparaît dès que ça joue (à côté ou sous l'horloge), avec la pochette, et qui s'efface d'un glissement
+- **Fond animé** aux couleurs de la pochette pendant l'écoute
+- Tes **applis de musique en haut** dès que tu branches un casque
+
+### 🔎 Applis & recherche
+- **Barre de lettres** : glisse le pouce, la liste suit avec une vague
+- **Recherche intelligente** d'un glissement vers le haut :
+  - calculs et conversions (`12×3`, `5 km en miles`)
+  - tes contacts
+  - actions rapides : appeler, envoyer un SMS, lancer un minuteur, régler un réveil
+  - rien trouvé ? Un appui pour chercher sur le **Play Store** ou sur le **web**
+- Chaque lettre **triée par utilisation**, si tu le veux
+- **Dossiers**, applis renommées, applis masquées
+
+### 🎨 Les thèmes
+- **10 thèmes prêts** : Jardin jour, Jardin nuit, Papier, Nuit, Aube, Sable, Océan, Rétro, Blanc, Noir
+- **Éditeur avec aperçu en direct** : horloge, police, couleur, icônes, fond
+- **Mes thèmes** pour garder tes créations, **historique** pour revenir au thème d'avant en un appui
+- Icônes en couleur, au trait ou masquées, et **packs d'icônes**
+- Seul le fond de l'accueil change : ton écran verrouillé reste tel quel
+
+### 🌙 Le mode dodo
+- Accueil assombri la nuit, aux heures que tu choisis
+- Les applis que tu veux éviter le soir disparaissent jusqu'au matin
+
+### ⚙️ Le reste
+- **Réglages rangés en 7 rubriques** : Accueil, Favoris, Musique, Applis & recherche, Thèmes, Mode dodo, Système
+- **Sauvegarde et restauration** dans un simple fichier (dossier Téléchargements), pour changer de téléphone en deux secondes
+- **Mise à jour depuis l'appli**, seulement quand tu le demandes
+
+## Yoo face à un launcher classique
+
+| | Launcher classique | Yoo |
+|---|---|---|
+| Écran d'accueil | Grille d'icônes, widgets, pubs parfois | Une horloge, tes favoris et un jardin vivant |
+| Temps d'écran | Caché dans les paramètres, en chiffres | Visible d'un coup d'œil : tes fleurs fanent |
+| Vie privée | Compte, statistiques envoyées | Rien ne sort du téléphone |
+| Trouver une appli | Faire défiler des pages | Une lettre du pouce, ou la recherche |
+| Prix | Souvent un abonnement pour les options | Gratuit, tout est inclus |
 
 ## L'installer
 
-1. Sur ton téléphone, télécharge l'APK de la dernière [release](../../releases).
+1. Sur ton téléphone, télécharge l'APK de la [dernière version](../../releases/latest).
 2. Ouvre-le. Android demande d'autoriser ton navigateur à installer des applis : accepte.
-3. Si Play Protect affiche « Appli non analysée », choisis **Analyser l'appli** (« Scan app »), puis **Installer**.
+3. Si Play Protect affiche « Appli non analysée », choisis **Analyser l'appli**, puis **Installer**.
 4. Appuie sur le bouton Accueil et choisis **Yoo Launcher** comme écran d'accueil par défaut.
 
-Les versions suivantes s'installent depuis l'appli : Réglages → Paramètres avancés → Chercher une mise à jour. La première fois, Android te demande d'autoriser Yoo à installer des applis.
+Tu arrives directement sur le thème Jardin jour.
 
-Pour le lecteur de musique, autorise l'accès aux notifications. Pour les suggestions et le tri, autorise l'accès aux données d'utilisation (Réglages → Productivité te guide).
+**Les mises à jour** se font depuis l'appli : Réglages → Système → Chercher une mise à jour. La première fois, Android te demande d'autoriser Yoo à installer des applis.
+
+**Les autorisations**, à donner seulement si tu veux la fonction :
+
+| Autorisation | Pour quoi |
+|---|---|
+| Données d'utilisation | Fleurs qui fanent, tri par utilisation, suggestions |
+| Accès aux notifications | Lecteur de musique, notifications dans la pop-up des favoris |
+| Agenda | Ton prochain événement sous l'horloge |
+| Contacts | Tes contacts dans la recherche |
+
+## Vie privée
+
+Yoo a la permission internet pour une seule chose : quand tu appuies sur « Chercher une mise à jour », il demande à GitHub quelle est la dernière version publiée, puis télécharge l'APK si tu choisis de l'installer. Il n'y a aucune vérification en arrière-plan et aucune statistique envoyée. Ton temps d'écran, tes réglages et tes thèmes restent sur ton téléphone.
 
 ## Le compiler
 
@@ -74,13 +148,19 @@ adb install -r app/build/outputs/apk/release/app-release.apk
 
 La release est signée avec ta propre clé : mets `YOO_STORE_FILE`, `YOO_STORE_PASSWORD`, `YOO_KEY_ALIAS` et `YOO_KEY_PASSWORD` dans `~/.gradle/gradle.properties`, sinon la compilation s'arrête.
 
-Android 13 minimum, Kotlin + Jetpack Compose, aucune dépendance en dehors d'AndroidX.
+Android 13 minimum, Kotlin + Jetpack Compose, aucune dépendance en dehors d'AndroidX. Le bouquet est rendu par un shader AGSL.
+
+**Le bouquet** est généré par les scripts Python de [`tools/bouquet`](tools/bouquet) : chaque lys est modélisé en 3D, éclairé, puis converti en caractères.
+
+<p align="center">
+  <img src="docs/lys-3d.gif" alt="Un lys en 3D avant sa conversion en ASCII" width="240">
+</p>
 
 ## Crédits
 
-- **Polices** : Manrope, Bebas Neue, Big Shoulders, Pinyon Script, Archivo, Audiowide, DSEG7 et d'autres : la liste complète avec leurs licences est dans [docs/FONTS.md](docs/FONTS.md).
-- **Fonds d'écran** : photos CC0 (Wikimedia Commons, copies Unsplash) de Christopher Burns, Darren Coleshill, adrian aows, Austin Schmid et Matt Alaniz. Le fond Papier est fait maison.
+- **Polices** : toutes sous licence libre (SIL OFL ou CC0), liste complète dans [docs/FONTS.md](docs/FONTS.md).
+- **Fonds d'écran** : photos CC0 (Wikimedia Commons, copies Unsplash) de Christopher Burns, Darren Coleshill, adrian aows, Austin Schmid et Matt Alaniz. Les fonds Papier, Blanc et Noir sont faits maison.
 
 ---
 
-<p align="center"><i>Fait par Paul, pour son téléphone. Yoo 👋</i></p>
+<p align="center"><i>Fait par Paul, pour son téléphone, puis pour ses potes. Yoo 👋</i></p>
