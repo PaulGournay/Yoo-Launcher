@@ -223,13 +223,14 @@ fun Home(vm: LauncherViewModel, covered: Boolean, onAppMenu: (AppEntry) -> Unit,
     LaunchedEffect(Unit) {
         while (true) {
             vm.refreshSleep()
+            if (resumed.isAtLeast(Lifecycle.State.RESUMED)) vm.refreshSocialTime()
             delay(60_000 - System.currentTimeMillis() % 60_000)
         }
     }
 
     CompositionLocalProvider(LocalInk provides ink, LocalClockInk provides clockInk, LocalHalo provides (vm.bouquet != null)) {
         Box(Modifier.fillMaxSize()) {
-            vm.bouquet?.let { HomeBouquet(it, running = !covered && resumed.isAtLeast(Lifecycle.State.RESUMED)) }
+            vm.bouquet?.let { HomeBouquet(it, running = !covered && resumed.isAtLeast(Lifecycle.State.RESUMED), wilt = vm.wilt, vivid = vm.wiltOn, demo = vm.wiltDemo) }
             AnimatedVisibility(vm.sleeping, enter = fadeIn(tween(600)), exit = fadeOut(tween(600))) {
                 Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.65f)))
             }

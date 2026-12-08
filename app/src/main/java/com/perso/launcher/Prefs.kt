@@ -9,6 +9,7 @@ import java.io.File
 
 class Prefs(context: Context) {
     private val sp = context.getSharedPreferences("launcher", Context.MODE_PRIVATE)
+    val fresh = sp.all.isEmpty()
 
     var favorites: List<String>
         get() = sp.getString("favorites", "")!!.split('\n').filter { it.isNotEmpty() }
@@ -200,6 +201,22 @@ class Prefs(context: Context) {
     var allowRotation: Boolean
         get() = sp.getBoolean("allowRotation", false)
         set(v) = sp.edit { putBoolean("allowRotation", v) }
+
+    var wiltOn: Boolean
+        get() = sp.getBoolean("wiltOn", true)
+        set(v) = sp.edit { putBoolean("wiltOn", v) }
+
+    var wiltMinutes: Int
+        get() = sp.getInt("wiltMinutes", 120)
+        set(v) = sp.edit { putInt("wiltMinutes", v) }
+
+    var socialApps: List<String>
+        get() = sp.getString("socialApps", "")!!.split('\n').filter { it.isNotEmpty() }
+        set(v) = sp.edit { putString("socialApps", v.joinToString("\n")) }
+
+    var socialRemoved: List<String>
+        get() = sp.getString("socialRemoved", "")!!.split('\n').filter { it.isNotEmpty() }
+        set(v) = sp.edit { putString("socialRemoved", v.joinToString("\n")) }
 
     fun export(): JSONObject = JSONObject().apply {
         sp.all.filterKeys { it != "calendarAsked" && it != "contactsAsked" && it != "wallpaperId" }.forEach { (key, value) ->

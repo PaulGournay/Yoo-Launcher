@@ -115,6 +115,32 @@ private const val CONTEXT_MIN_SHARE = 0.3f
 private const val USAGE_WINDOW_MS = 14L * 24 * 60 * 60 * 1000
 private const val USAGE_REFRESH_MS = 10L * 60 * 1000
 private const val THEME_HISTORY_SIZE = 20
+private const val FRESH_MINUTES = 15
+const val MIN_WILT_MINUTES = 30
+const val MAX_WILT_MINUTES = 240
+const val WILT_STEP_MINUTES = 15
+
+private val SOCIAL_PACKAGES = setOf(
+    "com.instagram.android",
+    "com.instagram.barcelona",
+    "com.zhiliaoapp.musically",
+    "com.ss.android.ugc.trill",
+    "com.snapchat.android",
+    "com.twitter.android",
+    "com.facebook.katana",
+    "com.facebook.lite",
+    "com.google.android.youtube",
+    "com.reddit.frontpage",
+    "com.pinterest",
+    "com.bereal.ft",
+    "tv.twitch.android.app",
+    "com.tumblr",
+    "xyz.blueskyweb.app",
+    "org.joinmastodon.android",
+    "com.ninegag.android.app",
+)
+
+private fun packageOf(key: String) = key.substringBefore('/')
 
 class Backup(val name: String, val uri: Uri)
 
@@ -223,6 +249,13 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     var sleepApps by mutableStateOf(prefs.sleepApps); private set
     var sleeping by mutableStateOf(false); private set
     var allowRotation by mutableStateOf(prefs.allowRotation); private set
+    var wiltOn by mutableStateOf(prefs.wiltOn); private set
+    var wiltMinutes by mutableStateOf(prefs.wiltMinutes); private set
+    private var socialKeys by mutableStateOf(prefs.socialApps)
+    private var socialRemoved by mutableStateOf(prefs.socialRemoved)
+    var socialMillis by mutableStateOf(0L); private set
+    var wiltDemo by mutableStateOf(0); private set
+    var editingSocialApps by mutableStateOf(false)
     val largeScreen = app.resources.configuration.smallestScreenWidthDp >= LARGE_SCREEN_DP
     private val homeRotates get() = largeScreen || allowRotation
     var editingSleepApps by mutableStateOf(false)
@@ -362,6 +395,10 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         wallpaperManager.addOnColorsChangedListener(wallpaperListener, mainHandler)
         audioManager.registerAudioDeviceCallback(audioCallback, mainHandler)
         reload()
+        if (prefs.fresh) {
+            applyTheme(ReadyThemes.first { it.garden == BouquetStyle.JOUR })
+            setHistory(emptyList())
+        }
     }
 
     override fun onCleared() {
@@ -374,6 +411,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
 
     fun onResume() {
         refreshUsage()
+        refreshSocialTime()
         refreshMediaAccess()
         refreshEvent()
         refreshSleep()
@@ -556,6 +594,11 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         sleepEnd = prefs.sleepEnd
         sleepApps = prefs.sleepApps
         allowRotation = prefs.allowRotation
+        wiltOn = prefs.wiltOn
+        wiltMinutes = prefs.wiltMinutes
+        socialKeys = prefs.socialApps
+        socialRemoved = prefs.socialRemoved
+        refreshSocialTime()
         refreshSleep()
         reload()
     }
@@ -578,6 +621,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         pickingIconFor = null
         editingMusic = false
         editingSleepApps = false
+        editingSocialApps = false
         appPopup = null
         editingFavorites = false
         pinnedLetter = null
@@ -1085,6 +1129,86 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     fun reorderSleepApps(visibleOrder: List<String>) {
         sleepApps = reorderWithin(sleepApps, visibleOrder)
         prefs.sleepApps = sleepApps
+    }
+
+    val socialApps by derivedStateOf {
+        socialKeys.mapNotNull { byKey[it] } +
+            named.filter { packageOf(it.key) in SOCIAL_PACKAGES && it.key !in socialRemoved && it.key !in socialKeys }
+    }
+
+    val wilt by derivedStateOf {
+        val t = ((socialMillis / 60_000f - FRESH_MINUTES) / (wiltMinutes - FRESH_MINUTES)).coerceIn(0f, 1f)
+        if (wiltOn) t * t * (3f - 2f * t) else 0f
+    }
+
+    fun updateWiltOn(v: Boolean) { wiltOn = v; prefs.wiltOn = v; refreshSocialTime() }
+    fun updateWiltMinutes(v: Int) { wiltMinutes = v; prefs.wiltMinutes = v }
+    fun playWiltDemo() { wiltDemo++ }
+
+    fun toggleSocialApp(key: String) {
+        if (socialApps.any { it.key == key }) {
+            socialKeys = socialKeys - key
+            socialRemoved = socialRemoved + key
+        } else {
+            socialKeys = socialKeys + key
+            socialRemoved = socialRemoved - key
+        }
+        prefs.socialApps = socialKeys
+        prefs.socialRemoved = socialRemoved
+        refreshSocialTime()
+    }
+
+    fun reorderSocialApps(visibleOrder: List<String>) {
+        socialKeys = visibleOrder
+        prefs.socialApps = visibleOrder
+    }
+
+    fun refreshSocialTime() {
+        if (!wiltOn || !usageAccess) {
+            socialMillis = 0L
+            return
+        }
+        val packages = (socialKeys.map(::packageOf) + SOCIAL_PACKAGES.filter { p -> socialRemoved.none { packageOf(it) == p } }).toSet()
+        viewModelScope.launch { socialMillis = withContext(Dispatchers.Default) { socialToday(packages, System.currentTimeMillis()) } }
+    }
+
+    /** Temps passé aujourd'hui au premier plan dans ces applis, depuis minuit. */
+    private fun socialToday(packages: Set<String>, now: Long): Long {
+        val start = Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        val events = getApplication<Application>().getSystemService(UsageStatsManager::class.java).queryEvents(start, now)
+        val event = UsageEvents.Event()
+        val resumed = HashMap<String, HashSet<String>>()
+        val since = HashMap<String, Long>()
+        val seen = HashSet<String>()
+        var total = 0L
+        fun closeAll(at: Long) {
+            resumed.forEach { (p, classes) -> if (classes.isNotEmpty()) total += at - since.getValue(p) }
+            resumed.clear()
+        }
+        while (events.hasNextEvent()) {
+            events.getNextEvent(event)
+            val p = event.packageName
+            when (event.eventType) {
+                UsageEvents.Event.ACTIVITY_RESUMED -> if (p in packages) {
+                    seen += p
+                    val classes = resumed.getOrPut(p) { HashSet() }
+                    if (classes.isEmpty()) since[p] = event.timeStamp
+                    classes += event.className.orEmpty()
+                }
+                UsageEvents.Event.ACTIVITY_PAUSED, UsageEvents.Event.ACTIVITY_STOPPED -> if (p in packages) {
+                    val classes = resumed[p]
+                    when {
+                        classes != null -> if (classes.remove(event.className.orEmpty()) && classes.isEmpty()) total += event.timeStamp - since.getValue(p)
+                        seen.add(p) -> total += event.timeStamp - start
+                    }
+                }
+                UsageEvents.Event.SCREEN_NON_INTERACTIVE, UsageEvents.Event.DEVICE_SHUTDOWN -> closeAll(event.timeStamp)
+            }
+        }
+        closeAll(now)
+        return total
     }
 
     fun refreshSleep() {
