@@ -664,7 +664,7 @@ private fun WideHomeContent(vm: LauncherViewModel, grid: LazyGridState, onAppMen
         item(key = "widget", span = full) {
             Column {
                 Spacer(Modifier.height(vm.widgetOffset.dp))
-                Box(Modifier.widthIn(max = WideWidgetWidth)) { Widget(vm, onWidgetMenu, railInside = false) }
+                Box(if (vm.mediaPlacement == MediaPlacement.BESIDE) Modifier.fillMaxWidth() else Modifier.widthIn(max = WideWidgetWidth)) { Widget(vm, onWidgetMenu, railInside = false) }
             }
         }
         if (vm.shownMusicApps.isNotEmpty()) {
@@ -795,14 +795,18 @@ private fun Widget(vm: LauncherViewModel, onWidgetMenu: () -> Unit, railInside: 
                             }
                         }
                     }
-                    MediaSlot(vm, media, horizontal = true) { CompactMediaCard(vm, it, onWidgetMenu, columnHeight, clockInkTop, bottomGap, editing) }
+                    MediaSlot(vm, media, horizontal = true) {
+                        // On large screens there is room for the horizontal card used below the clock.
+                        if (railInside) CompactMediaCard(vm, it, onWidgetMenu, columnHeight, clockInkTop, bottomGap, editing)
+                        else Box(Modifier.widthIn(max = WideMediaWidth)) { MediaCard(vm, it, onWidgetMenu, editing, boost = WideMediaBoost) }
+                    }
                 },
                 modifier = Modifier.fillMaxWidth(),
             ) { measurables, constraints ->
                 val width = constraints.maxWidth
                 val edge = 12.dp.roundToPx()
-                val gap = 16.dp.roundToPx()
-                val cardWidth = 120.dp.roundToPx()
+                val gap = (if (railInside) 16.dp else 48.dp).roundToPx()
+                val cardWidth = (if (railInside) 120.dp else WideMediaWidth).roundToPx()
                 val card = if (mediaShown) cardWidth else 0
                 val rail = width - if (railInside) (RailTouchWidth + RailEdgeGap).roundToPx() else 0
                 val avail = width - 2 * edge
@@ -838,9 +842,18 @@ private fun Widget(vm: LauncherViewModel, onWidgetMenu: () -> Unit, railInside: 
                     slot = cardSlot.measure(Constraints(maxWidth = (rail - columnX - column.width - apart).coerceAtLeast(0)))
                     slotX = place(cardCenter, slot.width, columnX + column.width + apart, rail)
                 }
-                layout(width, max(column.height, slot?.height ?: 0)) {
-                    column.place(columnX, 0)
-                    slot?.place(slotX, 0)
+                val height = max(column.height, slot?.height ?: 0)
+                fun top(p: Placeable) = if (railInside) 0 else (height - p.height) / 2
+                // Large screens: centre the clock and the card as one row from their measured widths.
+                val rowStart = if (railInside || slot == null) 0 else max(near, (width - column.width - gap - slot.width) / 2)
+                layout(width, height) {
+                    if (rowStart > 0 && slot != null) {
+                        column.place(rowStart, top(column))
+                        slot.place(rowStart + column.width + gap, top(slot))
+                    } else {
+                        column.place(columnX, top(column))
+                        slot?.place(slotX, top(slot))
+                    }
                 }
             }
         } else {
@@ -988,6 +1001,8 @@ private val MinGap = 6.dp
 private const val MaxPartSize = 2f
 private val HandleReach = 24.dp
 private val CompactArtMin = 32.dp
+private const val WideMediaBoost = 1.4f
+private val WideMediaWidth = 400.dp
 private val CompactControls = 98.dp
 
 
@@ -1380,18 +1395,18 @@ fun notificationAccessIntent(context: Context): Intent =
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
 @Composable
-private fun MediaCard(vm: LauncherViewModel, media: MediaInfo, onWidgetMenu: () -> Unit, frames: WidgetFrames?) {
+private fun MediaCard(vm: LauncherViewModel, media: MediaInfo, onWidgetMenu: () -> Unit, frames: WidgetFrames?, boost: Float = 1f) {
     val ink = LocalInk.current
-    val s = vm.mediaSize
+    val s = vm.mediaSize * boost
     Row(
         Modifier
-            .fillMaxWidth()
+            .then(if (boost > 1f) Modifier else Modifier.fillMaxWidth())
             .combinedClickable(onClick = vm::openMediaApp, onLongClick = onWidgetMenu)
             .padding(horizontal = 28.dp, vertical = 10.dp * s),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        AlbumArt(media, Modifier.framed(frames, WidgetPart.ART).size(76.dp * vm.artSize))
-        Column(Modifier.weight(1f).padding(start = 18.dp * s).framed(frames, WidgetPart.MEDIA)) {
+        AlbumArt(media, Modifier.framed(frames, WidgetPart.ART).size(76.dp * vm.artSize * boost))
+        Column((if (boost > 1f) Modifier.width(IntrinsicSize.Max) else Modifier.weight(1f)).padding(start = 18.dp * s).framed(frames, WidgetPart.MEDIA)) {
             Text(media.title, color = ink, fontSize = 15.sp * s, maxLines = 1, modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE))
             Spacer(Modifier.height(2.dp * s))
             Text(media.artist, color = ink.copy(alpha = 0.7f), fontSize = 13.sp * s, maxLines = 1, overflow = TextOverflow.Ellipsis)
