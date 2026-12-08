@@ -58,14 +58,17 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.TimePicker
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ProvideTextStyle
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.lifecycle.viewModelScope
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -115,6 +118,8 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -348,7 +353,7 @@ private fun MainPage(open: (Page) -> Unit, onBackup: () -> Unit) {
     SettingRow("Productivité", "Suggestions, tri, applis de musique", icon = { drawStar(it) }) { open(Page.PRODUCTIVITY) }
     SettingRow("Mode dodo", "Accueil sombre la nuit", icon = { drawMoon(it) }) { open(Page.SLEEP) }
     SettingRow("Sauvegarder & restaurer", "Fichier dans Téléchargements", icon = { drawSwap(it) }, onClick = onBackup)
-    SettingRow("Paramètres avancés", "Fond d'écran, accueil par défaut, packs d'icônes", icon = { drawDots(it) }) { open(Page.ADVANCED) }
+    SettingRow("Paramètres avancés", "Fond d'écran, accueil par défaut, mises à jour", icon = { drawDots(it) }) { open(Page.ADVANCED) }
 }
 
 @Composable
@@ -408,6 +413,81 @@ private fun HomePage(vm: LauncherViewModel, onClose: () -> Unit, onEnableEvent: 
     }
     SettingRow("Modifier le widget", icon = { drawUpDown(it) }) { onClose(); vm.startMovingWidget() }
     SettingRow("Modifier les favoris", icon = { drawStar(it) }) { onClose(); vm.editingFavorites = true }
+    SettingRow("Taille des favoris", icon = { drawShapes(it) }, below = { FavoriteSizes(vm) })
+}
+
+@Composable
+private fun FavoriteSizes(vm: LauncherViewModel) {
+    val limit = vm.favoriteSizeLimit
+    SizeSlider("Taille des icônes", vm.favoriteIconSize, limit, vm::resizeFavoriteIcons, vm::saveFavoriteSizes)
+    SizeSlider("Taille des noms", vm.favoriteLabelSize, limit, vm::resizeFavoriteLabels, vm::saveFavoriteSizes)
+    if (limit < MaxFavoriteSize) {
+        Text(
+            "Max ${percent(limit)} : au-delà, tes favoris ne tiennent plus à l'écran",
+            fontSize = 13.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+    val icon = vm.shownFavoriteIconSize
+    val label = vm.shownFavoriteLabelSize
+    val ink = MaterialTheme.colorScheme.onSurface
+    val item = vm.homeFavorites.firstOrNull() ?: vm.favoriteItems.firstOrNull()
+    CompositionLocalProvider(LocalInk provides ink) {
+        Row(
+            Modifier
+                .padding(top = 4.dp)
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                .height(BigRowHeight * max(icon, label))
+                .padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val size = 24.dp * icon
+            if (vm.iconStyle != IconStyle.NONE) {
+                when (item) {
+                    is AppItem -> AppIcon(item.app, vm.iconStyle, size)
+                    is FolderItem -> FolderIcon(vm, item.folder, size)
+                    null -> Glyph(Modifier.size(size)) { drawStar(it) }
+                }
+                Spacer(Modifier.width(32.dp))
+            }
+            Text(
+                when (item) {
+                    is AppItem -> item.app.label
+                    is FolderItem -> item.folder.name
+                    null -> "Favori"
+                },
+                color = ink,
+                fontFamily = listFamily(vm.listFont),
+                fontSize = 17.sp * label,
+                fontWeight = FontWeight.Light,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+private fun percent(v: Float) = "${(v * 100).roundToInt()} %"
+
+@Composable
+private fun SizeSlider(label: String, value: Float, limit: Float, onChange: (Float) -> Unit, onDone: () -> Unit) {
+    val shown = min(value, limit)
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(label, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+        Text(
+            if (value > limit) "${percent(shown)} (réglé à ${percent(value)})" else percent(value),
+            fontSize = 14.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+    Slider(
+        value = shown,
+        onValueChange = { onChange(((it * 20).roundToInt() / 20f).coerceAtMost(limit)) },
+        onValueChangeFinished = onDone,
+        valueRange = MinFavoriteSize..limit,
+    )
 }
 
 @Composable
@@ -534,6 +614,7 @@ private fun AdvancedPage(vm: LauncherViewModel) {
     SettingRow("Écran d'accueil par défaut", icon = { drawHouse(it) }) {
         context.startActivity(Intent(Settings.ACTION_HOME_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
+    UpdateRow(vm)
     if (vm.hiddenApps.isNotEmpty()) {
         SettingLabel("Applis masquées")
         vm.hiddenApps.forEach { app ->
@@ -544,6 +625,36 @@ private fun AdvancedPage(vm: LauncherViewModel) {
             )
         }
     }
+}
+
+@Composable
+private fun UpdateRow(vm: LauncherViewModel) {
+    val context = LocalContext.current
+    val state = Updater.state
+    val installed = remember { Updater.installedVersion(context) }
+    val subtitle = when (state) {
+        UpdateState.Idle -> "Version $installed"
+        UpdateState.Checking -> "Recherche…"
+        UpdateState.UpToDate -> "Tu as la dernière version ($installed)"
+        is UpdateState.Available -> "Version ${state.version} disponible"
+        is UpdateState.NeedsPermission -> "Autorise Yoo à installer des applis, puis reviens appuyer sur Installer"
+        is UpdateState.Downloading -> "Téléchargement de la ${state.version} : ${percent(state.progress)}"
+        UpdateState.Installing -> "Installation…"
+        is UpdateState.Failed -> state.message
+    }
+    val busy = state is UpdateState.Checking || state is UpdateState.Downloading || state is UpdateState.Installing
+    SettingRow(
+        "Chercher une mise à jour",
+        subtitle,
+        icon = { drawReset(it) },
+        trailing = when (state) {
+            is UpdateState.Available -> ({ TextButton(onClick = { Updater.install(context, vm.viewModelScope, state.version, state.apkUrl) }) { Text("Installer") } })
+            is UpdateState.NeedsPermission -> ({ TextButton(onClick = { Updater.install(context, vm.viewModelScope, state.version, state.apkUrl) }) { Text("Installer") } })
+            else -> null
+        },
+        below = (state as? UpdateState.Downloading)?.let { d -> { LinearProgressIndicator(progress = { d.progress }, modifier = Modifier.fillMaxWidth()) } },
+        onClick = if (busy) null else ({ Updater.check(context, vm.viewModelScope) }),
+    )
 }
 
 @Composable
