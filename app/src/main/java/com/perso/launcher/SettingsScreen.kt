@@ -130,14 +130,16 @@ import java.util.Locale
 
 private enum class Page(val title: String) {
     MAIN("Réglages"),
-    HOME("Écran d'accueil"),
+    HOME("Accueil"),
+    FAVORITES("Favoris"),
+    MUSIC("Musique"),
+    APPS("Applis & recherche"),
     THEMES("Thèmes"),
     READY("Thèmes prêts à l'emploi"),
     MINE("Mes thèmes"),
     HISTORY("Historique"),
-    PRODUCTIVITY("Productivité"),
     SLEEP("Mode dodo"),
-    ADVANCED("Paramètres avancés"),
+    SYSTEM("Système"),
 }
 
 private val InkSwatches = listOf(
@@ -173,15 +175,17 @@ fun SettingsScreen(vm: LauncherViewModel, onClose: () -> Unit, onBackup: () -> U
             val logo = if (page == Page.MAIN) rememberLogoIntro(logoPlayed) { logoPlayed = true } else null
             SettingsPage(page.title, logo) {
                 when (page) {
-                    Page.MAIN -> MainPage(open, onBackup)
+                    Page.MAIN -> MainPage(open)
                     Page.HOME -> HomePage(vm, onClose, onEnableEvent)
+                    Page.FAVORITES -> FavoritesPage(vm, onClose)
+                    Page.MUSIC -> MusicPage(vm, onClose)
+                    Page.APPS -> AppsPage(vm)
                     Page.THEMES -> ThemesPage(vm, open, onEdit = { editing = it })
                     Page.READY -> ReadyThemesPage(vm, onEdit = { editing = it })
                     Page.MINE -> MyThemesPage(vm)
                     Page.HISTORY -> HistoryPage(vm)
-                    Page.PRODUCTIVITY -> ProductivityPage(vm, open, onClose)
                     Page.SLEEP -> SleepPage(vm)
-                    Page.ADVANCED -> AdvancedPage(vm)
+                    Page.SYSTEM -> SystemPage(vm, onBackup)
                 }
             }
         }
@@ -347,18 +351,18 @@ private fun SettingLabel(text: String) {
 private fun toast(context: android.content.Context, text: String) = Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
 
 @Composable
-private fun MainPage(open: (Page) -> Unit, onBackup: () -> Unit) {
-    SettingRow("Écran d'accueil", "Horloge, agenda, lecteur, favoris", icon = { drawHouse(it) }) { open(Page.HOME) }
+private fun MainPage(open: (Page) -> Unit) {
+    SettingRow("Accueil", "Horloge, calendrier, batterie, widget", icon = { drawHouse(it) }) { open(Page.HOME) }
+    SettingRow("Favoris", "Modifier, taille, pop-up, suggestions", icon = { drawStar(it) }) { open(Page.FAVORITES) }
+    SettingRow("Musique", "Lecteur, fond animé, applis de musique", icon = { drawHeadphones(it) }) { open(Page.MUSIC) }
+    SettingRow("Applis & recherche", "Tri, calcul, contacts, applis masquées", icon = { drawMagnifier(it) }) { open(Page.APPS) }
     SettingRow("Thèmes", "Donne une touche perso à ton accueil", icon = { drawBrush(it) }) { open(Page.THEMES) }
-    SettingRow("Productivité", "Suggestions, tri, applis de musique", icon = { drawStar(it) }) { open(Page.PRODUCTIVITY) }
     SettingRow("Mode dodo", "Accueil sombre la nuit", icon = { drawMoon(it) }) { open(Page.SLEEP) }
-    SettingRow("Sauvegarder & restaurer", "Fichier dans Téléchargements", icon = { drawSwap(it) }, onClick = onBackup)
-    SettingRow("Paramètres avancés", "Fond d'écran, accueil par défaut, mises à jour", icon = { drawDots(it) }) { open(Page.ADVANCED) }
+    SettingRow("Système", "Accueil par défaut, sauvegarde, mises à jour", icon = { drawDots(it) }) { open(Page.SYSTEM) }
 }
 
 @Composable
 private fun HomePage(vm: LauncherViewModel, onClose: () -> Unit, onEnableEvent: () -> Unit) {
-    val context = LocalContext.current
     SettingRow("Style de l'horloge", icon = { drawClockFace(it) }, below = { ClockStylePicker(vm) })
     val eventOn = vm.showEvent && vm.hasCalendarPermission()
     SettingRow(
@@ -367,6 +371,48 @@ private fun HomePage(vm: LauncherViewModel, onClose: () -> Unit, onEnableEvent: 
         icon = { drawCalendar(it) },
         trailing = { Switch(checked = eventOn, onCheckedChange = { if (it) onEnableEvent() else vm.updateShowEvent(false) }) },
     ) { if (!eventOn) onEnableEvent() else vm.updateShowEvent(false) }
+    SettingRow(
+        "Afficher le pourcentage de batterie",
+        icon = { drawBattery(it) },
+        trailing = { Switch(checked = vm.showBattery, onCheckedChange = { vm.updateShowBattery(it) }) },
+    ) { vm.updateShowBattery(!vm.showBattery) }
+    if (!vm.largeScreen) {
+        SettingRow(
+            "Autoriser la rotation",
+            "L'accueil passe en paysage avec le téléphone",
+            icon = { drawReset(it) },
+            trailing = { Switch(checked = vm.allowRotation, onCheckedChange = { vm.updateAllowRotation(it) }) },
+        ) { vm.updateAllowRotation(!vm.allowRotation) }
+    }
+    SettingRow("Modifier le widget", icon = { drawUpDown(it) }) { onClose(); vm.startMovingWidget() }
+}
+
+@Composable
+private fun FavoritesPage(vm: LauncherViewModel, onClose: () -> Unit) {
+    val context = LocalContext.current
+    SettingRow("Modifier les favoris", icon = { drawStar(it) }) { onClose(); vm.editingFavorites = true }
+    SettingRow("Taille des favoris", icon = { drawShapes(it) }, below = { FavoriteSizes(vm) })
+    SettingRow(
+        "Pop-up en glissant à droite",
+        "Sur un favori : raccourcis et notifs",
+        icon = { drawArrowOut(it) },
+        trailing = { Switch(checked = vm.popupOnSwipe, onCheckedChange = { vm.updatePopupOnSwipe(it) }) },
+    ) { vm.updatePopupOnSwipe(!vm.popupOnSwipe) }
+    SettingRow(
+        "Suggérer des applis souvent utilisées",
+        icon = { drawStar(it) },
+        trailing = { Switch(checked = vm.suggestUsed, onCheckedChange = { vm.updateSuggestUsed(it) }) },
+    ) { vm.updateSuggestUsed(!vm.suggestUsed) }
+    if (vm.suggestUsed && !vm.usageAccess) {
+        SettingRow("Autoriser l'accès aux données d'utilisation", icon = { drawInfo(it) }) {
+            context.startActivity(vm.usageAccessIntent())
+        }
+    }
+}
+
+@Composable
+private fun MusicPage(vm: LauncherViewModel, onClose: () -> Unit) {
+    val context = LocalContext.current
     SettingRow(
         "Afficher le lecteur multimédia",
         "Pendant la lecture de musique",
@@ -398,22 +444,9 @@ private fun HomePage(vm: LauncherViewModel, onClose: () -> Unit, onEnableEvent: 
         icon = { drawHeadphones(it) },
         trailing = { Switch(checked = vm.musicCloud, onCheckedChange = { vm.updateMusicCloud(it) }) },
     ) { vm.updateMusicCloud(!vm.musicCloud) }
-    SettingRow(
-        "Afficher le pourcentage de batterie",
-        icon = { drawBattery(it) },
-        trailing = { Switch(checked = vm.showBattery, onCheckedChange = { vm.updateShowBattery(it) }) },
-    ) { vm.updateShowBattery(!vm.showBattery) }
-    if (!vm.largeScreen) {
-        SettingRow(
-            "Autoriser la rotation",
-            "L'accueil passe en paysage avec le téléphone",
-            icon = { drawReset(it) },
-            trailing = { Switch(checked = vm.allowRotation, onCheckedChange = { vm.updateAllowRotation(it) }) },
-        ) { vm.updateAllowRotation(!vm.allowRotation) }
+    SettingRow("Applis de musique", "Sur l'accueil quand un casque est branché", icon = { drawHeadphones(it) }) {
+        onClose(); vm.editingMusic = true
     }
-    SettingRow("Modifier le widget", icon = { drawUpDown(it) }) { onClose(); vm.startMovingWidget() }
-    SettingRow("Modifier les favoris", icon = { drawStar(it) }) { onClose(); vm.editingFavorites = true }
-    SettingRow("Taille des favoris", icon = { drawShapes(it) }, below = { FavoriteSizes(vm) })
 }
 
 @Composable
@@ -490,54 +523,6 @@ private fun SizeSlider(label: String, value: Float, limit: Float, onChange: (Flo
     )
 }
 
-@Composable
-private fun ProductivityPage(vm: LauncherViewModel, open: (Page) -> Unit, onClose: () -> Unit) {
-    val context = LocalContext.current
-    SettingRow(
-        "Suggérer des applis souvent utilisées",
-        icon = { drawStar(it) },
-        trailing = { Switch(checked = vm.suggestUsed, onCheckedChange = { vm.updateSuggestUsed(it) }) },
-    ) { vm.updateSuggestUsed(!vm.suggestUsed) }
-    SettingRow(
-        "Trier chaque lettre par utilisation",
-        icon = { drawUpDown(it) },
-        trailing = { Switch(checked = vm.sortByUsage, onCheckedChange = { vm.updateSortByUsage(it) }) },
-    ) { vm.updateSortByUsage(!vm.sortByUsage) }
-    if ((vm.suggestUsed || vm.sortByUsage) && !vm.usageAccess) {
-        SettingRow("Autoriser l'accès aux données d'utilisation", icon = { drawInfo(it) }) {
-            context.startActivity(vm.usageAccessIntent())
-        }
-    }
-    SettingRow("Applis de musique", "Sur l'accueil quand un casque est branché", icon = { drawHeadphones(it) }) {
-        onClose(); vm.editingMusic = true
-    }
-    SettingRow(
-        "Pop-up en glissant à droite",
-        "Sur un favori : raccourcis et notifs",
-        icon = { drawArrowOut(it) },
-        trailing = { Switch(checked = vm.popupOnSwipe, onCheckedChange = { vm.updatePopupOnSwipe(it) }) },
-    ) { vm.updatePopupOnSwipe(!vm.popupOnSwipe) }
-    SettingLabel("Recherche")
-    SettingRow(
-        "Calcul et conversions",
-        "Tape 12×3 ou 5 km en miles",
-        icon = { drawShapes(it) },
-        trailing = { Switch(checked = vm.smartCalc, onCheckedChange = { vm.updateSmartCalc(it) }) },
-    ) { vm.updateSmartCalc(!vm.smartCalc) }
-    SettingRow(
-        "Contacts dans la recherche",
-        icon = { drawMagnifier(it) },
-        trailing = { Switch(checked = vm.smartContacts, onCheckedChange = { vm.updateSmartContacts(it) }) },
-    ) { vm.updateSmartContacts(!vm.smartContacts) }
-    SettingRow(
-        "Actions rapides",
-        "Appeler, minuteur, réveil",
-        icon = { drawClockFace(it) },
-        trailing = { Switch(checked = vm.smartActions, onCheckedChange = { vm.updateSmartActions(it) }) },
-    ) { vm.updateSmartActions(!vm.smartActions) }
-    SettingRow("Mode dodo", "Accueil sombre la nuit", icon = { drawMoon(it) }) { open(Page.SLEEP) }
-}
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun SleepPage(vm: LauncherViewModel) {
@@ -593,28 +578,36 @@ private fun DrawScope.drawMoon(color: Color) {
 }
 
 @Composable
-private fun AdvancedPage(vm: LauncherViewModel) {
+private fun AppsPage(vm: LauncherViewModel) {
     val context = LocalContext.current
-    SettingRow("Changer le fond d'écran", icon = { drawPicture(it) }) {
-        context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-    }
     SettingRow(
-        "Pack d'icônes",
-        "Pour le style au trait",
-        icon = { drawShapes(it) },
-        below = {
-            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(selected = vm.iconPack == null, onClick = { vm.updateIconPack(null) }, label = { Text("Icônes Android") })
-                vm.iconPacks.forEach { pack ->
-                    FilterChip(selected = vm.iconPack == pack.packageName, onClick = { vm.updateIconPack(pack.packageName) }, label = { Text(pack.label) })
-                }
-            }
-        },
-    )
-    SettingRow("Écran d'accueil par défaut", icon = { drawHouse(it) }) {
-        context.startActivity(Intent(Settings.ACTION_HOME_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        "Trier chaque lettre par utilisation",
+        icon = { drawUpDown(it) },
+        trailing = { Switch(checked = vm.sortByUsage, onCheckedChange = { vm.updateSortByUsage(it) }) },
+    ) { vm.updateSortByUsage(!vm.sortByUsage) }
+    if (vm.sortByUsage && !vm.usageAccess) {
+        SettingRow("Autoriser l'accès aux données d'utilisation", icon = { drawInfo(it) }) {
+            context.startActivity(vm.usageAccessIntent())
+        }
     }
-    UpdateRow(vm)
+    SettingLabel("Recherche")
+    SettingRow(
+        "Calcul et conversions",
+        "Tape 12×3 ou 5 km en miles",
+        icon = { drawShapes(it) },
+        trailing = { Switch(checked = vm.smartCalc, onCheckedChange = { vm.updateSmartCalc(it) }) },
+    ) { vm.updateSmartCalc(!vm.smartCalc) }
+    SettingRow(
+        "Contacts dans la recherche",
+        icon = { drawMagnifier(it) },
+        trailing = { Switch(checked = vm.smartContacts, onCheckedChange = { vm.updateSmartContacts(it) }) },
+    ) { vm.updateSmartContacts(!vm.smartContacts) }
+    SettingRow(
+        "Actions rapides",
+        "Appeler, minuteur, réveil",
+        icon = { drawClockFace(it) },
+        trailing = { Switch(checked = vm.smartActions, onCheckedChange = { vm.updateSmartActions(it) }) },
+    ) { vm.updateSmartActions(!vm.smartActions) }
     if (vm.hiddenApps.isNotEmpty()) {
         SettingLabel("Applis masquées")
         vm.hiddenApps.forEach { app ->
@@ -625,6 +618,16 @@ private fun AdvancedPage(vm: LauncherViewModel) {
             )
         }
     }
+}
+
+@Composable
+private fun SystemPage(vm: LauncherViewModel, onBackup: () -> Unit) {
+    val context = LocalContext.current
+    SettingRow("Écran d'accueil par défaut", icon = { drawHouse(it) }) {
+        context.startActivity(Intent(Settings.ACTION_HOME_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+    SettingRow("Sauvegarder & restaurer", "Fichier dans Téléchargements", icon = { drawSwap(it) }, onClick = onBackup)
+    UpdateRow(vm)
 }
 
 @Composable
@@ -659,10 +662,27 @@ private fun UpdateRow(vm: LauncherViewModel) {
 
 @Composable
 private fun ThemesPage(vm: LauncherViewModel, open: (Page) -> Unit, onEdit: (Theme) -> Unit) {
+    val context = LocalContext.current
     SettingRow("Modifier le thème actuel", "Affine ta configuration", icon = { drawPencil(it) }) { onEdit(vm.currentTheme()) }
     SettingRow("Thèmes prêts à l'emploi", "Choisis parmi les thèmes faits main en un seul appui", icon = { drawBrush(it) }) { open(Page.READY) }
     SettingRow("Mes thèmes", "Tes créations enregistrées", icon = { drawFolder(it) }) { open(Page.MINE) }
     SettingRow("Historique", "Retrouve les thèmes que tu as utilisés", icon = { drawReset(it) }) { open(Page.HISTORY) }
+    SettingRow("Changer le fond d'écran", icon = { drawPicture(it) }) {
+        context.startActivity(Intent.createChooser(Intent(Intent.ACTION_SET_WALLPAPER), null).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }
+    SettingRow(
+        "Pack d'icônes",
+        "Pour le style au trait",
+        icon = { drawShapes(it) },
+        below = {
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected = vm.iconPack == null, onClick = { vm.updateIconPack(null) }, label = { Text("Icônes Android") })
+                vm.iconPacks.forEach { pack ->
+                    FilterChip(selected = vm.iconPack == pack.packageName, onClick = { vm.updateIconPack(pack.packageName) }, label = { Text(pack.label) })
+                }
+            }
+        },
+    )
 }
 
 @Composable
