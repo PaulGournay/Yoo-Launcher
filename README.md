@@ -31,7 +31,7 @@ Et surtout : **rien ne sort de ton téléphone**. L'appli a la permission intern
 ## Ce qu'il sait faire
 
 **L'accueil**
-- 🕐 **19 horloges** au choix (Fin, Gras, Relief, Bebas, LCD, Matrix, Holtwood…), qui se recadrent toutes seules
+- 🕐 **29 horloges** au choix (Fin, Gras, Relief, Bebas, LCD, Matrix, Holtwood, Monoton, VT323, Caveat…), qui se recadrent toutes seules
 - 📅 Ton **prochain événement** d'agenda sous la date, et la batterie
 - 🎵 Un **lecteur de musique** qui apparaît quand ça joue (à côté ou sous l'horloge) et qui s'efface d'un glissement
 - 🎧 Tes **applis de musique en haut** dès que tu branches un casque

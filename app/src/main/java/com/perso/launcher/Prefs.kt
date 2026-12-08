@@ -275,6 +275,16 @@ enum class ClockStyle(val label: String, val font: Int? = null, val size: Int = 
     LCD("LCD", R.font.clock_dseg14_italic, 64),
     MATRIX("Matrix", R.font.clock_doto, 63),
     FRESHMAN("Holtwood", R.font.clock_holtwood_one_sc, 73),
+    MONOTON("Monoton", R.font.clock_monoton, 66),
+    SILKSCREEN("Silkscreen", R.font.clock_silkscreen, 65),
+    SAIRA_STENCIL("Saira Stencil One", R.font.clock_saira_stencil_one, 80),
+    MAJOR_MONO("Major Mono Display", R.font.clock_major_mono_display, 57),
+    CAVEAT("Caveat", R.font.clock_caveat, 94),
+    MICHROMA("Michroma", R.font.clock_michroma, 52),
+    POIRET("Poiret One", R.font.clock_poiret_one, 75),
+    BUNGEE_OUTLINE("Bungee Outline", R.font.clock_bungee_outline, 70),
+    VT323("VT323", R.font.clock_vt323, 104),
+    SHRIKHAND("Shrikhand", R.font.clock_shrikhand, 71),
 }
 
 enum class ListFont(val label: String, val font: Int) {
