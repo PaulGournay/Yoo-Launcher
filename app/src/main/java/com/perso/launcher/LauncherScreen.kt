@@ -273,7 +273,7 @@ private fun LauncherContent(vm: LauncherViewModel) {
             var widgetMenuOpen by remember { mutableStateOf(false) }
             var backupOpen by remember { mutableStateOf(false) }
             val covered = vm.drawerOpen || vm.editingFavorites || vm.editingFolder != null || settingsOpen ||
-                vm.editingMusic || vm.pickingIconFor != null || vm.editingSleepApps
+                vm.editingMusic || vm.pickingIconFor != null || vm.editingSleepApps || vm.editingSocialApps
             val systemDark = isSystemInDarkTheme()
             val lightBars = when {
                 covered -> vm.inkIsDark
@@ -384,6 +384,20 @@ private fun LauncherContent(vm: LauncherViewModel) {
                         onToggle = vm::toggleSleepApp,
                         others = vm.drawerApps.filter { it.key !in vm.sleepApps }.map { vm.appPick(it) },
                         onDone = { vm.editingSleepApps = false },
+                        alwaysShowSelectedTitle = true,
+                    )
+                }
+
+                AnimatedVisibility(visible = vm.editingSocialApps, enter = fadeIn(), exit = fadeOut()) {
+                    PickerScreen(
+                        title = "Réseaux sociaux",
+                        onTitleClick = null,
+                        selectedTitle = "Font faner les fleurs",
+                        selected = vm.socialApps.map { vm.appPick(it) },
+                        onReorder = vm::reorderSocialApps,
+                        onToggle = vm::toggleSocialApp,
+                        others = vm.drawerApps.filter { app -> vm.socialApps.none { it.key == app.key } }.map { vm.appPick(it) },
+                        onDone = { vm.editingSocialApps = false },
                         alwaysShowSelectedTitle = true,
                     )
                 }

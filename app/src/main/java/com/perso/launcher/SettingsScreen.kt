@@ -385,6 +385,63 @@ private fun HomePage(vm: LauncherViewModel, onClose: () -> Unit, onEnableEvent: 
         ) { vm.updateAllowRotation(!vm.allowRotation) }
     }
     SettingRow("Modifier le widget", icon = { drawUpDown(it) }) { onClose(); vm.startMovingWidget() }
+    WiltSettings(vm, onClose)
+}
+
+@Composable
+private fun WiltSettings(vm: LauncherViewModel, onClose: () -> Unit) {
+    val context = LocalContext.current
+    SettingRow(
+        "Fleurs qui fanent",
+        if (vm.bouquet == null) "Avec un thème Jardin" else "Quand tu passes trop de temps sur les réseaux",
+        icon = { drawFlower(it) },
+        trailing = { Switch(checked = vm.wiltOn, onCheckedChange = { vm.updateWiltOn(it) }) },
+    ) { vm.updateWiltOn(!vm.wiltOn) }
+    if (!vm.wiltOn) return
+    SettingRow(
+        "Fanées à ${durationText(vm.wiltMinutes)}",
+        "Fraîches jusqu'à 15 min par jour, repartent à minuit",
+        icon = { drawHourglass(it) },
+        below = {
+            Slider(
+                value = vm.wiltMinutes.toFloat(),
+                onValueChange = { vm.updateWiltMinutes((it / WILT_STEP_MINUTES).roundToInt() * WILT_STEP_MINUTES) },
+                valueRange = MIN_WILT_MINUTES.toFloat()..MAX_WILT_MINUTES.toFloat(),
+                steps = (MAX_WILT_MINUTES - MIN_WILT_MINUTES) / WILT_STEP_MINUTES - 1,
+            )
+        },
+    )
+    val count = vm.socialApps.size
+    SettingRow(
+        "Réseaux sociaux",
+        (if (count == 0) "Aucune appli" else "$count appli" + if (count > 1) "s" else "") +
+            if (vm.usageAccess) " · ${durationText((vm.socialMillis / 60_000).toInt())} aujourd'hui" else "",
+        icon = { drawEyeOff(it) },
+    ) { vm.editingSocialApps = true }
+    if (!vm.usageAccess) {
+        SettingRow("Autoriser l'accès aux données d'utilisation", "Pour compter le temps passé", icon = { drawInfo(it) }) {
+            context.startActivity(vm.usageAccessIntent())
+        }
+    }
+    if (vm.bouquet != null) {
+        SettingRow("Voir l'effet", "Les fleurs fanent puis reviennent", icon = { drawPlay(it) }) { onClose(); vm.closeDrawer(); vm.pinnedLetter = null; vm.playWiltDemo() }
+    }
+}
+
+private fun durationText(minutes: Int) = when {
+    minutes < 60 -> "$minutes min"
+    minutes % 60 == 0 -> "${minutes / 60} h"
+    else -> "${minutes / 60} h ${"%02d".format(minutes % 60)}"
+}
+
+private fun DrawScope.drawFlower(color: Color) {
+    val w = size.width
+    val stroke = Stroke(width = w * 0.08f)
+    for (k in 0 until 5) {
+        val a = k * 2 * Math.PI / 5 - Math.PI / 2
+        drawCircle(color, w * 0.17f, Offset(w / 2 + w * 0.22f * kotlin.math.cos(a).toFloat(), w * 0.42f + w * 0.22f * kotlin.math.sin(a).toFloat()), style = stroke)
+    }
+    drawLine(color, Offset(w / 2, w * 0.62f), Offset(w / 2, w * 0.98f), strokeWidth = w * 0.08f)
 }
 
 @Composable
@@ -926,7 +983,7 @@ fun ThemePreview(vm: LauncherViewModel, theme: Theme, modifier: Modifier = Modif
                     modifier = Modifier.align(Alignment.BottomCenter).padding(start = d(24f), end = d(24f), bottom = d(28f)),
                 )
             }
-            theme.garden?.let { Bouquet(it, progress = { 1f }, tick = { 0 }, modifier = Modifier.fillMaxSize()) }
+            theme.garden?.let { Bouquet(it, progress = { 1f }, tick = { 0 }, vivid = vm.wiltOn, modifier = Modifier.fillMaxSize()) }
             CompositionLocalProvider(LocalInk provides ink, LocalIconBadge provides theme.badge) {
                 ProvideTextStyle(LocalTextStyle.current.copy(fontFamily = listFamily(theme.font), color = ink)) {
                     Column(Modifier.fillMaxSize().padding(top = d(44f), end = d(58f))) {

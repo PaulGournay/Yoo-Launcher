@@ -59,9 +59,9 @@ import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
 
-enum class BouquetStyle(val label: String, val background: Color, val strength: Float) {
-    NUIT("Nuit", Color(0xFF000000), 0.8f),
-    JOUR("Jour", Color(0xFFFFFFFF), 0.85f),
+enum class BouquetStyle(val label: String, val background: Color, val strength: Float, val tone: FloatArray, val toneMix: FloatArray) {
+    NUIT("Nuit", Color(0xFF000000), 0.8f, floatArrayOf(0.62f, 0.44f, 0.27f, 0.12f), floatArrayOf(0.6f, 1.18f, 0.55f, 0.9f)),
+    JOUR("Jour", Color(0xFFFFFFFF), 0.85f, floatArrayOf(0.52f, 0.37f, 0.22f, 0.15f), floatArrayOf(0.8f, 1f, 0.8f, 0.5f)),
 }
 
 private const val GrowMillis = 3000
@@ -71,6 +71,13 @@ private const val RowRatio = 1.25f
 private const val RampSize = 14
 private const val GustSeconds = 9f
 private const val SparkChars = ".*+'"
+private const val PetalCount = 24
+private const val PetalFallSeconds = 1.6f
+private const val PetalFadeSeconds = 0.4f
+private const val WiltMillis = 2000
+private const val DemoWiltMillis = 2600
+private const val DemoHoldMillis = 800L
+private const val DemoBackMillis = 2500
 
 private fun commonShader(n: Int) = """
     uniform shader glyphs;
@@ -89,6 +96,24 @@ private fun commonShader(n: Int) = """
     uniform float strength;
     uniform float3 backdrop;
     uniform float2 veil;
+    uniform float4 headRot[$n];
+    uniform float2 headMove[$n];
+    uniform float4 headBox[$n];
+    uniform float4 wilt;
+    uniform float4 tone;
+    uniform float4 toneMix;
+    uniform float4 petal[$PetalCount];
+    uniform float4 petalRgb[$PetalCount];
+
+    half3 fade(half3 rgb, float k) {
+        float3 c = float3(rgb);
+        float l = dot(c, float3(0.299, 0.587, 0.114));
+        c = l + (c - l) * ((1.0 + toneMix.x) * (1.0 - k) + 0.35 * k);
+        c *= toneMix.y * (1.0 - k) + k;
+        c = mix(c, tone.rgb * (toneMix.z + toneMix.w * l), smoothstep(0.25, 1.0, k));
+        c = mix(c, backdrop, tone.a * k);
+        return half3(clamp(c, 0.0, 1.0));
+    }
 
     float glyphAt(float2 c, float2 f, float gi) {
         float period = 4.0 + mod(c.x * 7.0 + c.y * 3.0, 9.0);
@@ -117,12 +142,19 @@ private fun commonShader(n: Int) = """
         return floor(cells.eval(a).a * 255.0 + 0.5);
     }
 
-    half4 tap(float2 q, float4 sp, float2 origin, float opaque) {
+    half4 tap(float2 q, float4 sp, float2 origin, float opaque, float k) {
         float2 c = floor(q / cell);
         float2 a;
         float gi = glyphIndex(c, sp, origin, a);
         if (gi < 1.0) return half4(0.0);
-        return ink(colors.eval(a).rgb, glyphAt(c, q - c * cell, gi), shownAt(a), opaque);
+        return ink(fade(colors.eval(a).rgb, k), glyphAt(c, q - c * cell, gi), shownAt(a), opaque);
+    }
+
+    half4 headTap(float2 src, float2 c, float2 f, float4 sp, float2 origin) {
+        float2 a;
+        float gi = glyphIndex(src, sp, origin, a);
+        if (gi < 1.0) return half4(0.0);
+        return ink(fade(colors.eval(a).rgb, wilt.x), glyphAt(c, f, gi), shownAt(a), 1.0);
     }
 
     half4 over(half4 top, half4 under) {
@@ -138,6 +170,25 @@ private fun commonShader(n: Int) = """
     }
 
     half4 heads(float2 p, float2 mq, half4 acc) {
+        if (wilt.z > 0.5) {
+            float2 c = floor(p / cell);
+            float2 d = (c + 0.5) * cell;
+            float2 f = p - c * cell;
+            for (int i = 0; i < $n; i++) {
+                float2 s = headState[i];
+                float4 b = headBox[i];
+                if (s.x > 0.0 && p.x >= b.x && p.y >= b.y && p.x < b.z && p.y < b.w) {
+                    float4 r = headRot[i];
+                    float2 src = floor((float2(r.x * d.x + r.y * d.y, r.z * d.x + r.w * d.y) + headMove[i]) / cell);
+                    if (fract(sin(dot(src, float2(12.9898, 78.233)) + float(i) * 7.0) * 43758.5453) >= wilt.y) {
+                        half4 h = headTap(src, c, f, headSprite[i], headAtlas[i].xy);
+                        if (s.y > 0.0) h = mix(h, headTap(src, c, f, headSprite[i], headAtlas[i].zw), half(s.y));
+                        acc = over(h * half(s.x), acc);
+                    }
+                }
+            }
+            return acc;
+        }
         float m = maskAt(float2(mq.x + 2.0 * maskWidth, mq.y));
         for (int i = 0; i < $n; i++) {
             if (m < 0.5) break;
@@ -145,9 +196,25 @@ private fun commonShader(n: Int) = """
             m = floor(m * 0.5);
             float2 s = headState[i];
             if (bit > 0.5 && s.x > 0.0) {
-                half4 h = tap(p, headSprite[i], headAtlas[i].xy, 1.0);
-                if (s.y > 0.0) h = mix(h, tap(p, headSprite[i], headAtlas[i].zw, 1.0), half(s.y));
+                half4 h = tap(p, headSprite[i], headAtlas[i].xy, 1.0, wilt.x);
+                if (s.y > 0.0) h = mix(h, tap(p, headSprite[i], headAtlas[i].zw, 1.0, wilt.x), half(s.y));
                 acc = over(h * half(s.x), acc);
+            }
+        }
+        return acc;
+    }
+
+    half4 petals(float2 p, half4 acc) {
+        float2 c = floor(p / cell);
+        for (int k = 0; k < $PetalCount; k++) {
+            float4 q = petal[k];
+            if (q.z <= 0.0) break;
+            float dx = c.x - q.x;
+            if (c.y == q.y && dx >= 0.0 && dx < 2.0) {
+                float4 r = petalRgb[k];
+                float2 f = p - c * cell;
+                float g = glyphs.eval(float2((dx < 1.0 ? mod(q.w, 64.0) : floor(q.w / 64.0)) * slot.x + 1.0 + f.x, 1.0 + f.y)).a * strength * q.z;
+                acc = over(half4(fade(half3(r.rgb), wilt.x * 0.6) * g, g), acc);
             }
         }
         return acc;
@@ -179,9 +246,9 @@ private fun bouquetShader(n: Int) = commonShader(n) + """
             if (m < 0.5) break;
             float bit = mod(m, 2.0);
             m = floor(m * 0.5);
-            if (bit > 0.5) acc = over(tap(p, stemSprite[i], stemAtlas[i], 0.0), acc);
+            if (bit > 0.5) acc = over(tap(p, stemSprite[i], stemAtlas[i], 0.0, wilt.w), acc);
         }
-        acc = over(tap(p, leaves, leavesAtlas, 0.0), acc);
+        acc = over(tap(p, leaves, leavesAtlas, 0.0, wilt.w), acc);
         acc = heads(p, mq, acc);
         float seed = maskByte(float2(mq.x + 4.0 * maskWidth, mq.y));
         if (seed > 0.5 && sparkle > 0.0) {
@@ -194,6 +261,7 @@ private fun bouquetShader(n: Int) = commonShader(n) + """
                 acc = over(half4(rgb * g, g), acc);
             }
         }
+        acc = petals(p, acc);
         float v = veilAt(p.x);
         return half4(acc.rgb * (1.0 - v) + backdrop * v, acc.a * (1.0 - v) + v);
     }
@@ -226,17 +294,18 @@ private fun grassShader(n: Int) = commonShader(n) + """
         half3 rgb = half3(0.0);
         float shown = 0.0;
         if (gi >= 1.0) {
-            rgb = colors.eval(a).rgb;
+            rgb = fade(colors.eval(a).rgb, wilt.w * 0.6);
             shown = shownAt(a);
             acc = ink(rgb, glyphAt(c, q - c * cell, gi), shown, 1.0);
         }
         if (of > 0.0) {
             float2 q2 = float2(q.x - 1.0, q.y);
             // The left neighbour pixel usually lies in the same cell: reuse its index, colour and reveal.
-            half4 r2 = floor(q2.x / cell.x) == c.x ? (gi >= 1.0 ? ink(rgb, glyphAt(c, q2 - c * cell, gi), shown, 1.0) : half4(0.0)) : tap(q2, grass, grassAtlas, 1.0);
+            half4 r2 = floor(q2.x / cell.x) == c.x ? (gi >= 1.0 ? ink(rgb, glyphAt(c, q2 - c * cell, gi), shown, 1.0) : half4(0.0)) : tap(q2, grass, grassAtlas, 1.0, wilt.w * 0.6);
             acc = mix(acc, r2, half(of));
         }
         acc = heads(p, floor(p / cell) + 0.5, acc);
+        acc = petals(p, acc);
         float v = veilAt(p.x);
         return half4(acc.rgb * (1.0 - v) + backdrop * (v * acc.a), acc.a);
     }
@@ -296,6 +365,55 @@ private object BouquetSource {
     }
 }
 
+private class Droop(val x: Float, val y: Float, val side: Float, val angle: Float, val squash: Float, val sink: Float, val start: Float, val box: FloatArray)
+
+private class Petal(val x0: Float, val y0: Float, val x1: Float, val y1: Float, val phase: Float)
+
+private fun hash(x: Float): Float {
+    val v = kotlin.math.sin(x * 12.9898f) * 43758.5453f
+    return v - floor(v)
+}
+
+private fun petalThreshold(k: Int) = 0.35f + 0.6f * (k * 7 % PetalCount) / PetalCount
+
+private class PetalFalls(level: Float) {
+    val fall = FloatArray(PetalCount)
+    val shown = FloatArray(PetalCount)
+    var frame by mutableIntStateOf(0)
+
+    init {
+        settle(level)
+    }
+
+    fun settle(level: Float) {
+        for (k in 0 until PetalCount) {
+            val down = if (level >= petalThreshold(k)) 1f else 0f
+            fall[k] = down
+            shown[k] = down
+        }
+        frame++
+    }
+
+    fun step(level: Float, dt: Float): Boolean {
+        var moving = false
+        for (k in 0 until PetalCount) {
+            if (level >= petalThreshold(k)) {
+                shown[k] = 1f
+                if (fall[k] < 1f) {
+                    fall[k] = min(1f, fall[k] + dt / PetalFallSeconds)
+                    moving = true
+                }
+            } else if (shown[k] > 0f) {
+                shown[k] = max(0f, shown[k] - dt / PetalFadeSeconds)
+                if (shown[k] == 0f) fall[k] = 0f
+                moving = true
+            }
+        }
+        if (moving) frame++
+        return moving
+    }
+}
+
 private class BouquetLayers(
     val bouquet: RuntimeShader,
     val grass: RuntimeShader,
@@ -308,7 +426,86 @@ private class BouquetLayers(
     val grassTop: Int,
     val width: Int,
     val height: Int,
+    val cellW: Float,
+    val cellH: Float,
+    val droops: List<Droop>,
+    val petals: List<Petal>,
+    val petalGlyphs: IntArray,
 ) {
+    val headRot = FloatArray(4 * flowers.size)
+    val headMove = FloatArray(2 * flowers.size)
+    val headBox = FloatArray(4 * flowers.size)
+    val petal = FloatArray(4 * PetalCount)
+    val wilt = FloatArray(4)
+
+    fun updateWilt(level: Float, growth: Float, falls: PetalFalls) {
+        val gate = smoothstep(0.85f, 1f, growth)
+        var drooping = false
+        for (i in droops.indices) {
+            val d = droops[i]
+            val t = smoothstep(d.start, d.start + 0.55f, level) * gate
+            if (t > 0f) drooping = true
+            val th = d.side * d.angle * t
+            val sy = 1f - d.squash * t
+            val c = kotlin.math.cos(th)
+            val s = kotlin.math.sin(th)
+            val ox = d.x + d.side * 1.5f * cellW * t
+            val oy = d.y + d.sink * t
+            val m10 = -s / sy
+            val m11 = c / sy
+            headRot[4 * i] = c
+            headRot[4 * i + 1] = s
+            headRot[4 * i + 2] = m10
+            headRot[4 * i + 3] = m11
+            headMove[2 * i] = d.x - (c * ox + s * oy)
+            headMove[2 * i + 1] = d.y - (m10 * ox + m11 * oy)
+            var x0 = Float.MAX_VALUE
+            var y0 = Float.MAX_VALUE
+            var x1 = -Float.MAX_VALUE
+            var y1 = -Float.MAX_VALUE
+            for (corner in 0 until 4) {
+                val dx = d.box[corner % 2 * 2] - d.x
+                val dy = (d.box[1 + corner / 2 * 2] - d.y) * sy
+                val px = ox + c * dx - s * dy
+                val py = oy + s * dx + c * dy
+                x0 = min(x0, px); x1 = max(x1, px); y0 = min(y0, py); y1 = max(y1, py)
+            }
+            headBox[4 * i] = x0 - cellW
+            headBox[4 * i + 1] = y0 - cellH
+            headBox[4 * i + 2] = x1 + cellW
+            headBox[4 * i + 3] = y1 + cellH
+        }
+        wilt[0] = level
+        wilt[1] = 0.3f * smoothstep(0.55f, 1f, level)
+        wilt[2] = if (drooping) 1f else 0f
+        wilt[3] = 0.8f * level
+        petal.fill(0f)
+        var slot = 0
+        val alpha = smoothstep(0.9f, 1f, growth)
+        if (alpha > 0f) for (k in 0 until PetalCount) {
+            if (falls.shown[k] <= 0f) continue
+            val p = petals[k]
+            val f = falls.fall[k]
+            val x = p.x0 + (p.x1 - p.x0) * f + 2.5f * kotlin.math.sin(f * 9.4f + p.phase) * kotlin.math.sin(Math.PI.toFloat() * f)
+            val y = p.y0 + (p.y1 - p.y0) * Math.pow(f.toDouble(), 1.6).toFloat()
+            val row = floor(y)
+            petal[4 * slot] = floor(x)
+            petal[4 * slot + 1] = row
+            petal[4 * slot + 2] = falls.shown[k] * alpha
+            petal[4 * slot + 3] = (if (f >= 1f) petalGlyphs[0] else petalGlyphs[1 + Math.floorMod(row.toInt(), 4)]).toFloat()
+            slot++
+        }
+    }
+
+    fun applyWilt(shader: RuntimeShader, toneMix: FloatArray) {
+        shader.setFloatUniform("toneMix", toneMix)
+        shader.setFloatUniform("headRot", headRot)
+        shader.setFloatUniform("headMove", headMove)
+        shader.setFloatUniform("headBox", headBox)
+        shader.setFloatUniform("wilt", wilt)
+        shader.setFloatUniform("petal", petal)
+    }
+
     fun updateHeads(p: Float) {
         for (i in flowers.indices) {
             val f = flowers[i]
@@ -436,6 +633,73 @@ private fun buildLayers(data: BouquetData, style: BouquetStyle, maxWidth: Int, m
         setFloatUniform(name, android.graphics.Color.red(argb) / 255f, android.graphics.Color.green(argb) / 255f, android.graphics.Color.blue(argb) / 255f)
 
     val (sparkA, sparkB) = if (style == BouquetStyle.NUIT) 0xFFFFF59D.toInt() to 0xFFFFFFFF.toInt() else 0xFFC98A00.toInt() to 0xFFC2185B.toInt()
+    val maxStages = data.flowers.maxOf { it.stages }
+    val droops = data.flowers.mapIndexed { i, f ->
+        val stem = f.stem
+        var topX = 0f
+        var topY = 0f
+        for (r in 0 until stem.h) {
+            var sum = 0
+            var count = 0
+            for (c in 0 until stem.w) if (data.cells[(stem.ay + r) * data.atlasW + stem.ax + c].toInt() != 0) { sum += c; count++ }
+            if (count > 0) {
+                topX = stem.gx + sum.toFloat() / count + 0.5f
+                topY = stem.gy + r + 0.5f
+                break
+            }
+        }
+        val bud = f.stages < maxStages
+        val head = f.head
+        Droop(
+            x = topX * cellW,
+            y = topY * cellH,
+            side = if (topX < cols * 0.6f) -1f else 1f,
+            angle = Math.toRadians(((if (bud) 95f else 28f) + 25f * hash(i + 1.3f)).toDouble()).toFloat(),
+            squash = if (bud) 0f else 0.42f,
+            sink = (if (bud) 1.5f else 0.22f * head.h) * cellH,
+            start = 0.12f + 0.3f * hash(i + 7.1f),
+            box = floatArrayOf(head.gx * cellW, head.gy * cellH, (head.gx + head.w) * cellW, (head.gy + head.h) * cellH),
+        )
+    }
+    val big = data.flowers.indices.filter { data.flowers[it].stages == maxStages }
+    fun headColor(f: Flower): FloatArray {
+        val stage = f.stages - 1
+        val ox = f.head.ax + stage % f.perRow * f.head.w
+        val oy = f.head.ay + stage / f.perRow * f.head.h
+        val picked = ArrayList<Int>()
+        for (r in 0 until f.head.h) for (c in 0 until f.head.w) {
+            val k = (oy + r) * data.atlasW + ox + c
+            if (data.cells[k].toInt() != 0) picked.add(colorPixels[k])
+        }
+        fun sat(argb: Int) = maxOf(android.graphics.Color.red(argb), android.graphics.Color.green(argb), android.graphics.Color.blue(argb)) -
+            minOf(android.graphics.Color.red(argb), android.graphics.Color.green(argb), android.graphics.Color.blue(argb))
+        val mean = picked.sumOf(::sat).toFloat() / picked.size
+        val vivid = picked.filter { sat(it) >= mean }
+        return floatArrayOf(
+            vivid.sumOf { android.graphics.Color.red(it) } / 255f / vivid.size,
+            vivid.sumOf { android.graphics.Color.green(it) } / 255f / vivid.size,
+            vivid.sumOf { android.graphics.Color.blue(it) } / 255f / vivid.size,
+            0f,
+        )
+    }
+    val headColors = big.associateWith { headColor(data.flowers[it]) }
+    fun r(k: Int, j: Int) = hash(k * 13.7f + j * 3.1f)
+    val petalRgb = FloatArray(4 * PetalCount)
+    val petals = List(PetalCount) { k ->
+        val i = big[k % big.size]
+        headColors.getValue(i).copyInto(petalRgb, 4 * k)
+        val head = data.flowers[i].head
+        val x0 = head.gx + head.w * (0.3f + 0.4f * r(k, 1))
+        val y0 = head.gy + head.h * (0.25f + 0.4f * r(k, 2))
+        Petal(x0, y0, (x0 + 16f * r(k, 3) - 8f).coerceIn(1f, cols - 3f), rows - 2f - floor(12f * r(k, 4)), 6.28f * r(k, 5))
+    }
+    fun pair(a: Char, b: Char) = glyphString.indexOf(a) + 64 * glyphString.indexOf(b)
+    val petalGlyphs = intArrayOf(pair('@', '%'), pair('(', ')'), pair('/', '\\'), pair('-', '-'), pair('\\', '/'))
+    fun RuntimeShader.wiltStatic() = apply {
+        setFloatUniform("tone", style.tone)
+        setFloatUniform("petalRgb", petalRgb)
+    }
+
     val bouquet = RuntimeShader(bouquetShader(n)).common().apply {
         setFloatUniform("stemSprite", stemSprite)
         setFloatUniform("stemAtlas", stemAtlas)
@@ -444,11 +708,11 @@ private fun buildLayers(data: BouquetData, style: BouquetStyle, maxWidth: Int, m
         setFloatUniform("sparkGlyph", data.glyphs.length.toFloat())
         color("sparkA", sparkA)
         color("sparkB", sparkB)
-    }
+    }.wiltStatic()
     val grass = RuntimeShader(grassShader(n)).common().apply {
         setFloatUniform("grass", data.grass.uniform())
         setFloatUniform("grassAtlas", data.grass.ax.toFloat(), data.grass.ay.toFloat())
-    }
+    }.wiltStatic()
     return BouquetLayers(
         bouquet = bouquet,
         grass = grass,
@@ -461,18 +725,33 @@ private fun buildLayers(data: BouquetData, style: BouquetStyle, maxWidth: Int, m
         grassTop = floor(data.grass.gy * cellH).toInt(),
         width = width,
         height = height,
+        cellW = cellW,
+        cellH = cellH,
+        droops = droops,
+        petals = petals,
+        petalGlyphs = petalGlyphs,
     )
 }
 
 @Composable
-fun Bouquet(
+fun Bouquet(style: BouquetStyle, progress: () -> Float, tick: () -> Int, vivid: Boolean, modifier: Modifier = Modifier) {
+    val falls = remember { PetalFalls(0f) }
+    Bouquet(style, progress, tick, modifier, wilt = { 0f }, falls = falls, vivid = vivid)
+}
+
+@Composable
+private fun Bouquet(
     style: BouquetStyle,
     progress: () -> Float,
     tick: () -> Int,
-    modifier: Modifier = Modifier,
+    modifier: Modifier,
+    wilt: () -> Float,
+    falls: PetalFalls,
+    vivid: Boolean,
     wind: () -> Float = { 0f },
     veil: Boolean = true,
 ) {
+    val toneMix = if (vivid) style.toneMix else floatArrayOf(0f, 1f, style.toneMix[2], style.toneMix[3])
     val context = LocalContext.current
     val density = LocalDensity.current
     BoxWithConstraints(modifier) {
@@ -486,18 +765,25 @@ fun Bouquet(
         Box(layerWidth.height(with(density) { current.height.toDp() }).align(Alignment.BottomEnd)) {
             Canvas(Modifier.fillMaxSize().graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }) {
                 val p = progress()
+                val w = wilt()
+                falls.frame
                 current.updateHeads(p)
+                current.updateWilt(w, p, falls)
+                current.applyWilt(current.bouquet, toneMix)
                 current.bouquet.setFloatUniform("headAtlas", current.headAtlas)
                 current.bouquet.setFloatUniform("headState", current.headState)
                 current.bouquet.setFloatUniform("reveal", p)
                 current.bouquet.setFloatUniform("tick", tick().toFloat())
-                current.bouquet.setFloatUniform("sparkle", ((p - 0.85f) / 0.15f).coerceIn(0f, 1f))
+                current.bouquet.setFloatUniform("sparkle", ((p - 0.85f) / 0.15f).coerceIn(0f, 1f) * (1f - w))
                 drawIntoCanvas { it.nativeCanvas.drawRect(0f, 0f, size.width, size.height, current.bouquetPaint) }
             }
             Canvas(Modifier.fillMaxWidth().height(with(density) { (current.height - current.grassTop).toDp() }).align(Alignment.BottomCenter).graphicsLayer { }) {
                 val p = progress()
                 val w = wind()
+                falls.frame
                 current.updateHeads(p)
+                current.updateWilt(wilt(), p, falls)
+                current.applyWilt(current.grass, toneMix)
                 current.grass.setFloatUniform("headAtlas", current.headAtlas)
                 current.grass.setFloatUniform("headState", current.headState)
                 current.grass.setFloatUniform("reveal", p)
@@ -520,8 +806,10 @@ private class WakeState {
     var stoppedAt = 0L
 }
 
+private var shownWilt = 0f
+
 @Composable
-fun HomeBouquet(style: BouquetStyle, running: Boolean) {
+fun HomeBouquet(style: BouquetStyle, running: Boolean, wilt: Float, vivid: Boolean, demo: Int) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val scope = rememberCoroutineScope()
@@ -530,6 +818,9 @@ fun HomeBouquet(style: BouquetStyle, running: Boolean) {
     var windClock by remember { mutableFloatStateOf(0f) }
     val wake = remember { WakeState() }
     var shown by remember { mutableStateOf(style) }
+    val level = remember { Animatable(shownWilt) }
+    val falls = remember { PetalFalls(shownWilt) }
+    var demoPlayed by remember { mutableIntStateOf(demo) }
 
     DisposableEffect(context, lifecycle) {
         val receiver = object : BroadcastReceiver() {
@@ -577,6 +868,20 @@ fun HomeBouquet(style: BouquetStyle, running: Boolean) {
         launch {
             var last = 0L
             while (true) {
+                val moving = withFrameNanos { now ->
+                    val dt = if (last == 0L) 0f else ((now - last) / 1e9f).coerceAtMost(0.1f)
+                    last = now
+                    falls.step(level.value, dt)
+                }
+                if (!moving && !level.isRunning) {
+                    delay(250)
+                    last = 0L
+                }
+            }
+        }
+        launch {
+            var last = 0L
+            while (true) {
                 withFrameNanos { now ->
                     if (last != 0L && growth.value >= 1f) windClock += ((now - last) / 1e9f).coerceAtMost(0.1f)
                     last = now
@@ -586,6 +891,30 @@ fun HomeBouquet(style: BouquetStyle, running: Boolean) {
         }
     }
 
+    LaunchedEffect(running, wilt, demo) {
+        if (!running) return@LaunchedEffect
+        if (demo != demoPlayed) {
+            demoPlayed = demo
+            level.snapTo(0f)
+            falls.settle(0f)
+            level.animateTo(1f, tween(DemoWiltMillis, easing = LinearEasing))
+            delay(DemoHoldMillis)
+            level.animateTo(wilt, tween(DemoBackMillis))
+        } else {
+            level.animateTo(wilt, tween(WiltMillis))
+        }
+        shownWilt = wilt
+    }
+
     // Opaque cells and the veil are painted in style.background; the system wallpaper can be dimmed (e.g. Honor dark mode), so paint it ourselves.
-    Bouquet(style, progress = { growth.value }, tick = { tick }, wind = { windClock }, modifier = Modifier.fillMaxSize().background(style.background))
+    Bouquet(
+        style,
+        progress = { growth.value },
+        tick = { tick },
+        modifier = Modifier.fillMaxSize().background(style.background),
+        wilt = { level.value },
+        falls = falls,
+        vivid = vivid,
+        wind = { windClock },
+    )
 }
