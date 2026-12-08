@@ -227,7 +227,7 @@ fun Home(vm: LauncherViewModel, covered: Boolean, onAppMenu: (AppEntry) -> Unit,
         }
     }
 
-    CompositionLocalProvider(LocalInk provides ink, LocalClockInk provides clockInk) {
+    CompositionLocalProvider(LocalInk provides ink, LocalClockInk provides clockInk, LocalHalo provides (vm.bouquet != null)) {
         Box(Modifier.fillMaxSize()) {
             vm.bouquet?.let { HomeBouquet(it, running = !covered && resumed.isAtLeast(Lifecycle.State.RESUMED)) }
             AnimatedVisibility(vm.sleeping, enter = fadeIn(tween(600)), exit = fadeOut(tween(600))) {

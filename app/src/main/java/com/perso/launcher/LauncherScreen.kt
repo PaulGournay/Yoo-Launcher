@@ -38,6 +38,11 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.animation.core.animateFloatAsState
@@ -155,6 +160,7 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 
 val LocalInk = staticCompositionLocalOf { Color.White }
+val LocalHalo = staticCompositionLocalOf { false }
 val LocalIconBadge = staticCompositionLocalOf { false }
 val LocalWide = staticCompositionLocalOf { false }
 
@@ -505,18 +511,43 @@ fun ItemRow(
             .then(if (big) Modifier.height(BigRowHeight * max(iconScale, labelScale)).padding(start = 32.dp, end = 16.dp) else Modifier.padding(horizontal = 16.dp, vertical = 8.dp)),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        val halo = LocalHalo.current
+        val paper = paperColor()
+        val iconSize = if (big) 24.dp * iconScale else 26.dp
         if (showIcon) {
-            icon(if (big) 24.dp * iconScale else 26.dp)
+            Box(
+                if (halo) Modifier.drawBehind {
+                    drawCircle(Brush.radialGradient(listOf(paper, paper.copy(alpha = 0.85f), paper.copy(alpha = 0f)), center, size.minDimension * 0.95f), size.minDimension * 0.95f)
+                } else Modifier,
+                contentAlignment = Alignment.Center,
+            ) { icon(iconSize) }
             Spacer(Modifier.width(if (big) 32.dp else 20.dp))
         }
-        Text(
-            label,
-            color = ink,
-            fontSize = if (big) 17.sp * labelScale else 16.sp,
-            fontWeight = FontWeight.Light,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        val fontSize = if (big) 17.sp * labelScale else 16.sp
+        Box {
+            if (halo) {
+                Text(
+                    label,
+                    color = paper,
+                    fontSize = fontSize,
+                    fontWeight = FontWeight.Light,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    style = LocalTextStyle.current.copy(
+                        drawStyle = Stroke(width = with(LocalDensity.current) { 5.dp.toPx() }, join = StrokeJoin.Round),
+                        shadow = Shadow(paper, Offset.Zero, with(LocalDensity.current) { 6.dp.toPx() }),
+                    ),
+                )
+            }
+            Text(
+                label,
+                color = ink,
+                fontSize = fontSize,
+                fontWeight = FontWeight.Light,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 
