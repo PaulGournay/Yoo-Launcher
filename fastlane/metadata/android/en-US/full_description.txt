@@ -1,0 +1,52 @@
+A minimalist Android launcher, with a real living garden in the background. The more you scroll on social media, the more your flowers wilt. Every night, they grow back.
+
+<b>Why Yoo?</b>
+• A garden that looks like you: lilies drawn in 3D then converted into ASCII characters, blooming in 32 steps every time you unlock while the grass sways in the wind.
+• A mirror of your screen time, without numbers: after 15 minutes of social media in a day, the colors fade. At 2 hours, the heads droop and the petals fall into the grass.
+• Nothing superfluous: a clock, your calendar, your music, your favorites, a letter bar.
+• Nothing leaves your phone: no account, no ads, no internet permission.
+
+<b>The garden</b>
+• Bouquet of 3D lilies rendered in ASCII, in day and night versions
+• Animated blooming at every unlock, grass swaying in the wind
+• Flowers that wilt with your time on social media: threshold adjustable from 30 min to 4 h, editable app list, reset every night
+• Brighter colors on days when you don't scroll
+
+<b>The home screen</b>
+• 29 clocks, which crop themselves automatically
+• Your next calendar event and your battery under the time
+• Widget you can move anywhere on the screen
+• Landscape mode on phones (optional) and automatic tablet mode
+
+<b>Favorites</b>
+• Drag and drop directly on the home screen
+• Icon size and label size adjustable separately
+• Swipe a favorite to the right: its shortcuts and notifications in a pop-up
+• Suggestion of the app you usually open at this time of day, if you turn it on
+
+<b>Music</b>
+• Player that appears as soon as something plays (beside or below the clock), with the album art, and that goes away with a swipe
+• Animated background in the colors of the album art while you listen
+• Your music apps at the top as soon as you plug in headphones
+
+<b>Apps and search</b>
+• Letter bar: slide your thumb, the list follows with a wave
+• Smart search: calculations and conversions, contacts, quick actions (call, text, timer, alarm)
+• Each letter sorted by usage, if you want
+• Folders, renamed apps, hidden apps
+
+<b>Themes</b>
+• 10 ready-made themes and an editor with live preview
+• My themes and history to go back to the previous theme
+• Icons in color, outlined or hidden, and icon packs
+• Only the home screen wallpaper changes: your lock screen stays as it is
+
+<b>Bedtime mode</b>
+• Home screen dimmed at night, at the hours you choose
+• The apps you want to avoid in the evening disappear until morning
+
+<b>Permissions</b>, to grant only if you want the feature:
+• Usage data: wilting flowers, sorting by usage, suggestions
+• Notification access: music player, notifications in the favorites pop-up
+• Calendar: your next event under the clock
+• Contacts: your contacts in search
