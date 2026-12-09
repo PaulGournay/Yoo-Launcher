@@ -880,7 +880,7 @@ private fun Widget(vm: LauncherViewModel, onWidgetMenu: () -> Unit, railInside: 
                 MediaSlot(vm, media, horizontal = false) { MediaCard(vm, it, onWidgetMenu, editing) }
             }
         }
-        if (vm.showMedia && !vm.mediaAccess) MediaAccessHint()
+        if (vm.player && vm.showMedia && !vm.mediaAccess) MediaAccessHint()
     }
 }
 
@@ -1405,7 +1405,7 @@ fun notificationAccessIntent(context: Context): Intent =
     Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
         .putExtra(
             Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME,
-            android.content.ComponentName(context, MediaListener::class.java).flattenToString(),
+            android.content.ComponentName(context, Flavor.listenerClass!!).flattenToString(),
         )
         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 

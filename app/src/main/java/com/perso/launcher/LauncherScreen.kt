@@ -833,7 +833,7 @@ private fun AppPopupCard(vm: LauncherViewModel) {
                     }
                     if (current.shortcuts.isEmpty() && current.notifications.isEmpty()) {
                         Text(
-                            "Pas de raccourci ni de notif",
+                            if (vm.player) "Pas de raccourci ni de notif" else "Pas de raccourci",
                             color = ink.copy(alpha = 0.6f),
                             fontSize = 14.sp,
                             modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
@@ -1573,29 +1573,31 @@ private fun WidgetSheet(vm: LauncherViewModel, onDone: () -> Unit, onEditFavorit
             trailing = { Switch(checked = eventOn, onCheckedChange = { if (it) onEnableEvent() else vm.updateShowEvent(false) }) },
         ) { if (!eventOn) onEnableEvent() else vm.updateShowEvent(false) }
         MenuCard("Modifier le widget", icon = glyph { drawUpDown(it) }) { vm.startMovingWidget(); onDone() }
-        MenuCard(
-            "Afficher le lecteur multimédia",
-            "Pendant la lecture de musique",
-            icon = glyph { drawPlay(it) },
-            trailing = { Switch(checked = vm.showMedia, onCheckedChange = { vm.updateShowMedia(it) }) },
-        ) { vm.updateShowMedia(!vm.showMedia) }
-        if (vm.showMedia) {
+        if (vm.player) {
             MenuCard(
-                "Place du lecteur",
-                "Par rapport à l'horloge",
-                icon = glyph { drawShapes(it) },
-                trailing = null,
-                extra = {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        MediaPlacement.entries.forEach { p ->
-                            FilterChip(selected = vm.mediaPlacement == p, onClick = { vm.updateMediaPlacement(p) }, label = { Text(p.label) })
+                "Afficher le lecteur multimédia",
+                "Pendant la lecture de musique",
+                icon = glyph { drawPlay(it) },
+                trailing = { Switch(checked = vm.showMedia, onCheckedChange = { vm.updateShowMedia(it) }) },
+            ) { vm.updateShowMedia(!vm.showMedia) }
+            if (vm.showMedia) {
+                MenuCard(
+                    "Place du lecteur",
+                    "Par rapport à l'horloge",
+                    icon = glyph { drawShapes(it) },
+                    trailing = null,
+                    extra = {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            MediaPlacement.entries.forEach { p ->
+                                FilterChip(selected = vm.mediaPlacement == p, onClick = { vm.updateMediaPlacement(p) }, label = { Text(p.label) })
+                            }
                         }
+                    },
+                ) { }
+                if (!vm.mediaAccess) {
+                    MenuCard("Autoriser l'accès aux notifications", "Pour voir la musique en cours", icon = glyph { drawInfo(it) }) {
+                        context.startActivity(notificationAccessIntent(context))
                     }
-                },
-            ) { }
-            if (!vm.mediaAccess) {
-                MenuCard("Autoriser l'accès aux notifications", "Pour voir la musique en cours", icon = glyph { drawInfo(it) }) {
-                    context.startActivity(notificationAccessIntent(context))
                 }
             }
         }

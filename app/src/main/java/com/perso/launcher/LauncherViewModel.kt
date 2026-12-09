@@ -186,7 +186,8 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     private val sessionManager = app.getSystemService(MediaSessionManager::class.java)
     private val wallpaperManager = WallpaperManager.getInstance(app)
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val listenerComponent = ComponentName(app, MediaListener::class.java)
+    private val listenerComponent = Flavor.listenerClass?.let { ComponentName(app, it) }
+    val player = listenerComponent != null
     private val prefs = Prefs(app)
     private val iconPx = (48 * app.resources.displayMetrics.density).toInt()
     private val collator = Collator.getInstance().apply { strength = Collator.PRIMARY }
@@ -1059,13 +1060,14 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun refreshMediaAccess() {
+        val listener = listenerComponent ?: return
         val app = getApplication<Application>()
         val granted = app.packageName in NotificationManagerCompat.getEnabledListenerPackages(app)
         if (granted == mediaAccess) return
         mediaAccess = granted
         if (granted) {
-            sessionManager.addOnActiveSessionsChangedListener(sessionsListener, listenerComponent, mainHandler)
-            pickController(sessionManager.getActiveSessions(listenerComponent))
+            sessionManager.addOnActiveSessionsChangedListener(sessionsListener, listener, mainHandler)
+            pickController(sessionManager.getActiveSessions(listener))
         } else {
             sessionManager.removeOnActiveSessionsChangedListener(sessionsListener)
             pickController(emptyList())
@@ -1253,7 +1255,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun loadNotifications(app: AppEntry): List<PopupNotification> =
-        MediaListener.instance?.activeNotifications.orEmpty()
+        Flavor.listener?.activeNotifications.orEmpty()
             .filter {
                 it.packageName == app.component.packageName && it.user == app.user && !it.isOngoing &&
                     it.notification.flags and Notification.FLAG_GROUP_SUMMARY == 0
@@ -1287,7 +1289,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
                 launch(app)
             }
         }
-        if (n.autoCancel) MediaListener.instance?.cancelNotification(n.key)
+        if (n.autoCancel) Flavor.listener?.cancelNotification(n.key)
     }
 
     fun launchFromPopup(app: AppEntry) {

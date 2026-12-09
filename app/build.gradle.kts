@@ -4,6 +4,10 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
+val secrets = listOf("YOO_STORE_FILE", "YOO_STORE_PASSWORD", "YOO_KEY_ALIAS", "YOO_KEY_PASSWORD")
+    .associateWith { providers.gradleProperty(it).orNull }
+val missingSecret = secrets.filterValues { it == null }.keys.firstOrNull()
+
 android {
     namespace = "com.perso.launcher"
     compileSdk = 35
@@ -12,24 +16,28 @@ android {
         applicationId = "com.perso.launcher"
         minSdk = 33
         targetSdk = 35
-        versionCode = 13
-        versionName = "0.7.4"
+        versionCode = 14
+        versionName = "0.8.0"
     }
 
     signingConfigs {
-        create("release") {
-            fun secret(name: String) = providers.gradleProperty(name).orNull
-                ?: throw GradleException("Propriété $name absente de ~/.gradle/gradle.properties : impossible de signer la release")
-            storeFile = file(secret("YOO_STORE_FILE"))
-            storePassword = secret("YOO_STORE_PASSWORD")
-            keyAlias = secret("YOO_KEY_ALIAS")
-            keyPassword = secret("YOO_KEY_PASSWORD")
+        if (missingSecret == null) create("release") {
+            storeFile = file(secrets.getValue("YOO_STORE_FILE")!!)
+            storePassword = secrets.getValue("YOO_STORE_PASSWORD")
+            keyAlias = secrets.getValue("YOO_KEY_ALIAS")
+            keyPassword = secrets.getValue("YOO_KEY_PASSWORD")
         }
     }
 
-    buildTypes {
-        release {
-            signingConfig = signingConfigs.getByName("release")
+    flavorDimensions += "distrib"
+    productFlavors {
+        create("github") {
+            dimension = "distrib"
+            signingConfig = signingConfigs.findByName("release")
+        }
+        create("fdroid") {
+            dimension = "distrib"
+            signingConfig = signingConfigs.findByName("release")
         }
     }
 
@@ -42,6 +50,12 @@ android {
     }
     buildFeatures {
         compose = true
+    }
+}
+
+if (missingSecret != null) {
+    tasks.matching { it.name == "preGithubReleaseBuild" }.configureEach {
+        doFirst { throw GradleException("Propriété $missingSecret absente de ~/.gradle/gradle.properties : impossible de signer la release") }
     }
 }
 

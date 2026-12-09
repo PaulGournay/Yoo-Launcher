@@ -1,0 +1,52 @@
+Un launcher Android minimaliste, avec un vrai jardin vivant en fond. Plus tu scrolles sur les réseaux, plus tes fleurs fanent. Chaque nuit, elles repoussent.
+
+<b>Pourquoi Yoo ?</b>
+• Un jardin qui te ressemble : des lys dessinés en 3D puis convertis en caractères ASCII, qui éclosent en 32 étapes à chaque déverrouillage pendant que l'herbe ondule au vent.
+• Un miroir de ton temps d'écran, sans chiffres : dès 15 minutes de réseaux dans la journée, les couleurs ternissent. À 2 heures, les têtes penchent et les pétales tombent dans l'herbe.
+• Rien de superflu : une horloge, ton agenda, ta musique, tes favoris, une barre de lettres.
+• Rien ne sort de ton téléphone : pas de compte, pas de pub, pas de permission internet.
+
+<b>Le jardin</b>
+• Bouquet de lys en 3D rendus en ASCII, en version jour et nuit
+• Éclosion animée à chaque déverrouillage, herbe qui ondule au vent
+• Fleurs qui fanent avec ton temps sur les réseaux : seuil réglable de 30 min à 4 h, liste d'applis modifiable, retour à zéro chaque nuit
+• Couleurs plus vives les jours où tu ne scrolles pas
+
+<b>L'accueil</b>
+• 29 horloges, qui se recadrent toutes seules
+• Ton prochain événement d'agenda et ta batterie sous l'heure
+• Widget déplaçable où tu veux sur l'écran
+• Mode paysage sur téléphone (en option) et mode tablette automatique
+
+<b>Les favoris</b>
+• Glisser-déposer directement sur l'accueil
+• Taille des icônes et des noms réglable séparément
+• Glisse un favori vers la droite : ses raccourcis et ses notifications dans une pop-up
+• Suggestion de l'appli que tu ouvres d'habitude à cette heure-là, si tu l'actives
+
+<b>La musique</b>
+• Lecteur qui apparaît dès que ça joue (à côté ou sous l'horloge), avec la pochette, et qui s'efface d'un glissement
+• Fond animé aux couleurs de la pochette pendant l'écoute
+• Tes applis de musique en haut dès que tu branches un casque
+
+<b>Applis et recherche</b>
+• Barre de lettres : glisse le pouce, la liste suit avec une vague
+• Recherche intelligente : calculs et conversions, contacts, actions rapides (appeler, SMS, minuteur, réveil)
+• Chaque lettre triée par utilisation, si tu le veux
+• Dossiers, applis renommées, applis masquées
+
+<b>Les thèmes</b>
+• 10 thèmes prêts et un éditeur avec aperçu en direct
+• Mes thèmes et historique pour revenir au thème d'avant
+• Icônes en couleur, au trait ou masquées, et packs d'icônes
+• Seul le fond de l'accueil change : ton écran verrouillé reste tel quel
+
+<b>Le mode dodo</b>
+• Accueil assombri la nuit, aux heures que tu choisis
+• Les applis que tu veux éviter le soir disparaissent jusqu'au matin
+
+<b>Les autorisations</b>, à donner seulement si tu veux la fonction :
+• Données d'utilisation : fleurs qui fanent, tri par utilisation, suggestions
+• Accès aux notifications : lecteur de musique, notifications dans la pop-up des favoris
+• Agenda : ton prochain événement sous l'horloge
+• Contacts : tes contacts dans la recherche

@@ -58,7 +58,6 @@ import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.TimePicker
 import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ProvideTextStyle
@@ -68,7 +67,6 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.lifecycle.viewModelScope
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -175,7 +173,7 @@ fun SettingsScreen(vm: LauncherViewModel, onClose: () -> Unit, onBackup: () -> U
             val logo = if (page == Page.MAIN) rememberLogoIntro(logoPlayed) { logoPlayed = true } else null
             SettingsPage(page.title, logo) {
                 when (page) {
-                    Page.MAIN -> MainPage(open)
+                    Page.MAIN -> MainPage(vm, open)
                     Page.HOME -> HomePage(vm, onClose, onEnableEvent)
                     Page.FAVORITES -> FavoritesPage(vm, onClose)
                     Page.MUSIC -> MusicPage(vm, onClose)
@@ -297,7 +295,7 @@ private fun SettingsPage(title: String, logo: LogoIntro?, content: @Composable C
 }
 
 @Composable
-private fun SettingRow(
+internal fun SettingRow(
     title: String,
     subtitle: String? = null,
     icon: (DrawScope.(Color) -> Unit)? = null,
@@ -351,14 +349,14 @@ private fun SettingLabel(text: String) {
 private fun toast(context: android.content.Context, text: String) = Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
 
 @Composable
-private fun MainPage(open: (Page) -> Unit) {
+private fun MainPage(vm: LauncherViewModel, open: (Page) -> Unit) {
     SettingRow("Accueil", "Horloge, calendrier, batterie, widget", icon = { drawHouse(it) }) { open(Page.HOME) }
     SettingRow("Favoris", "Modifier, taille, pop-up, suggestions", icon = { drawStar(it) }) { open(Page.FAVORITES) }
-    SettingRow("Musique", "Lecteur, fond animé, applis de musique", icon = { drawHeadphones(it) }) { open(Page.MUSIC) }
+    SettingRow("Musique", if (vm.player) "Lecteur, fond animé, applis de musique" else "Applis de musique", icon = { drawHeadphones(it) }) { open(Page.MUSIC) }
     SettingRow("Applis & recherche", "Tri, calcul, contacts, applis masquées", icon = { drawMagnifier(it) }) { open(Page.APPS) }
     SettingRow("Thèmes", "Donne une touche perso à ton accueil", icon = { drawBrush(it) }) { open(Page.THEMES) }
     SettingRow("Mode dodo", "Accueil sombre la nuit", icon = { drawMoon(it) }) { open(Page.SLEEP) }
-    SettingRow("Système", "Accueil par défaut, sauvegarde, mises à jour", icon = { drawDots(it) }) { open(Page.SYSTEM) }
+    SettingRow("Système", if (Flavor.updates) "Accueil par défaut, sauvegarde, mises à jour" else "Accueil par défaut, sauvegarde", icon = { drawDots(it) }) { open(Page.SYSTEM) }
 }
 
 @Composable
@@ -451,7 +449,7 @@ private fun FavoritesPage(vm: LauncherViewModel, onClose: () -> Unit) {
     SettingRow("Taille des favoris", icon = { drawShapes(it) }, below = { FavoriteSizes(vm) })
     SettingRow(
         "Pop-up en glissant à droite",
-        "Sur un favori : raccourcis et notifs",
+        if (vm.player) "Sur un favori : raccourcis et notifs" else "Sur un favori : raccourcis",
         icon = { drawArrowOut(it) },
         trailing = { Switch(checked = vm.popupOnSwipe, onCheckedChange = { vm.updatePopupOnSwipe(it) }) },
     ) { vm.updatePopupOnSwipe(!vm.popupOnSwipe) }
@@ -470,37 +468,39 @@ private fun FavoritesPage(vm: LauncherViewModel, onClose: () -> Unit) {
 @Composable
 private fun MusicPage(vm: LauncherViewModel, onClose: () -> Unit) {
     val context = LocalContext.current
-    SettingRow(
-        "Afficher le lecteur multimédia",
-        "Pendant la lecture de musique",
-        icon = { drawPlay(it) },
-        trailing = { Switch(checked = vm.showMedia, onCheckedChange = { vm.updateShowMedia(it) }) },
-    ) { vm.updateShowMedia(!vm.showMedia) }
-    if (vm.showMedia) {
+    if (vm.player) {
         SettingRow(
-            "Place du lecteur",
-            "Par rapport à l'horloge",
-            icon = { drawShapes(it) },
-            below = {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    MediaPlacement.entries.forEach { p ->
-                        FilterChip(selected = vm.mediaPlacement == p, onClick = { vm.updateMediaPlacement(p) }, label = { Text(p.label) })
+            "Afficher le lecteur multimédia",
+            "Pendant la lecture de musique",
+            icon = { drawPlay(it) },
+            trailing = { Switch(checked = vm.showMedia, onCheckedChange = { vm.updateShowMedia(it) }) },
+        ) { vm.updateShowMedia(!vm.showMedia) }
+        if (vm.showMedia) {
+            SettingRow(
+                "Place du lecteur",
+                "Par rapport à l'horloge",
+                icon = { drawShapes(it) },
+                below = {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        MediaPlacement.entries.forEach { p ->
+                            FilterChip(selected = vm.mediaPlacement == p, onClick = { vm.updateMediaPlacement(p) }, label = { Text(p.label) })
+                        }
                     }
+                },
+            )
+            if (!vm.mediaAccess) {
+                SettingRow("Autoriser l'accès aux notifications", "Pour voir la musique en cours", icon = { drawInfo(it) }) {
+                    context.startActivity(notificationAccessIntent(context))
                 }
-            },
-        )
-        if (!vm.mediaAccess) {
-            SettingRow("Autoriser l'accès aux notifications", "Pour voir la musique en cours", icon = { drawInfo(it) }) {
-                context.startActivity(notificationAccessIntent(context))
             }
         }
+        SettingRow(
+            "Fond animé pendant la musique",
+            "Nuage aux couleurs de la pochette",
+            icon = { drawHeadphones(it) },
+            trailing = { Switch(checked = vm.musicCloud, onCheckedChange = { vm.updateMusicCloud(it) }) },
+        ) { vm.updateMusicCloud(!vm.musicCloud) }
     }
-    SettingRow(
-        "Fond animé pendant la musique",
-        "Nuage aux couleurs de la pochette",
-        icon = { drawHeadphones(it) },
-        trailing = { Switch(checked = vm.musicCloud, onCheckedChange = { vm.updateMusicCloud(it) }) },
-    ) { vm.updateMusicCloud(!vm.musicCloud) }
     SettingRow("Applis de musique", "Sur l'accueil quand un casque est branché", icon = { drawHeadphones(it) }) {
         onClose(); vm.editingMusic = true
     }
@@ -559,7 +559,7 @@ private fun FavoriteSizes(vm: LauncherViewModel) {
     }
 }
 
-private fun percent(v: Float) = "${(v * 100).roundToInt()} %"
+internal fun percent(v: Float) = "${(v * 100).roundToInt()} %"
 
 @Composable
 private fun SizeSlider(label: String, value: Float, limit: Float, onChange: (Float) -> Unit, onDone: () -> Unit) {
@@ -685,36 +685,6 @@ private fun SystemPage(vm: LauncherViewModel, onBackup: () -> Unit) {
     }
     SettingRow("Sauvegarder & restaurer", "Fichier dans Téléchargements", icon = { drawSwap(it) }, onClick = onBackup)
     UpdateRow(vm)
-}
-
-@Composable
-private fun UpdateRow(vm: LauncherViewModel) {
-    val context = LocalContext.current
-    val state = Updater.state
-    val installed = remember { Updater.installedVersion(context) }
-    val subtitle = when (state) {
-        UpdateState.Idle -> "Version $installed"
-        UpdateState.Checking -> "Recherche…"
-        UpdateState.UpToDate -> "Tu as la dernière version ($installed)"
-        is UpdateState.Available -> "Version ${state.version} disponible"
-        is UpdateState.NeedsPermission -> "Autorise Yoo à installer des applis, puis reviens appuyer sur Installer"
-        is UpdateState.Downloading -> "Téléchargement de la ${state.version} : ${percent(state.progress)}"
-        UpdateState.Installing -> "Installation…"
-        is UpdateState.Failed -> state.message
-    }
-    val busy = state is UpdateState.Checking || state is UpdateState.Downloading || state is UpdateState.Installing
-    SettingRow(
-        "Chercher une mise à jour",
-        subtitle,
-        icon = { drawReset(it) },
-        trailing = when (state) {
-            is UpdateState.Available -> ({ TextButton(onClick = { Updater.install(context, vm.viewModelScope, state.version, state.apkUrl) }) { Text("Installer") } })
-            is UpdateState.NeedsPermission -> ({ TextButton(onClick = { Updater.install(context, vm.viewModelScope, state.version, state.apkUrl) }) { Text("Installer") } })
-            else -> null
-        },
-        below = (state as? UpdateState.Downloading)?.let { d -> { LinearProgressIndicator(progress = { d.progress }, modifier = Modifier.fillMaxWidth()) } },
-        onClick = if (busy) null else ({ Updater.check(context, vm.viewModelScope) }),
-    )
 }
 
 @Composable

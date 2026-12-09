@@ -1,0 +1,3 @@
+Première version sur F-Droid, avec le lecteur de musique.
+Les mises à jour passent par F-Droid : l'appli n'a plus de permission internet.
+Code publié sous licence GPL-3.0.
