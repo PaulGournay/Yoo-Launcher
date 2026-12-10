@@ -1,0 +1,2 @@
+Two versions on GitHub with every release: without the player (installs directly) and complete, with the music player.
+The in-app update always downloads the same version as the one installed.

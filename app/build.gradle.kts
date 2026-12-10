@@ -16,8 +16,8 @@ android {
         applicationId = "com.perso.launcher"
         minSdk = 33
         targetSdk = 35
-        versionCode = 14
-        versionName = "0.8.0"
+        versionCode = 15
+        versionName = "0.8.1"
     }
 
     signingConfigs {
@@ -32,6 +32,10 @@ android {
     flavorDimensions += "distrib"
     productFlavors {
         create("github") {
+            dimension = "distrib"
+            signingConfig = signingConfigs.findByName("release")
+        }
+        create("complet") {
             dimension = "distrib"
             signingConfig = signingConfigs.findByName("release")
         }
@@ -53,8 +57,23 @@ android {
     }
 }
 
+val sharedSources = mapOf(
+    "github" to listOf("updater"),
+    "complet" to listOf("lecteur", "updater"),
+    "fdroid" to listOf("lecteur"),
+)
+
+androidComponents {
+    onVariants { variant ->
+        sharedSources.getValue(variant.flavorName!!).forEach { set ->
+            variant.sources.java!!.addStaticSourceDirectory("src/$set/java")
+            variant.sources.manifests.addStaticManifestFile("src/$set/AndroidManifest.xml")
+        }
+    }
+}
+
 if (missingSecret != null) {
-    tasks.matching { it.name == "preGithubReleaseBuild" }.configureEach {
+    tasks.matching { it.name == "preGithubReleaseBuild" || it.name == "preCompletReleaseBuild" }.configureEach {
         doFirst { throw GradleException("Propriété $missingSecret absente de ~/.gradle/gradle.properties : impossible de signer la release") }
     }
 }

@@ -71,11 +71,11 @@
 ### ⭐ Les favoris
 - **Glisser-déposer** directement sur l'accueil : appui long, on soulève, on dépose
 - **Taille des icônes et des noms** réglable séparément, plafonnée pour que tout tienne à l'écran
-- **Glisse un favori vers la droite** : ses raccourcis (et ses notifications dans la version F-Droid) dans une pop-up
+- **Glisse un favori vers la droite** : ses raccourcis (et ses notifications dans la version complète) dans une pop-up
 - Suggestion de l'appli que tu ouvres d'habitude à cette heure-là, si tu l'actives
 
 ### 🎵 La musique
-Le lecteur et le fond animé sont réservés à la version complète, bientôt sur F-Droid.
+Le lecteur et le fond animé sont réservés à la version complète.
 - **Lecteur** qui apparaît dès que ça joue (à côté ou sous l'horloge), avec la pochette, et qui s'efface d'un glissement
 - **Fond animé** aux couleurs de la pochette pendant l'écoute
 - Tes **applis de musique en haut** dès que tu branches un casque
@@ -104,7 +104,7 @@ Le lecteur et le fond animé sont réservés à la version complète, bientôt s
 ### ⚙️ Le reste
 - **Réglages rangés en 7 rubriques** : Accueil, Favoris, Musique, Applis & recherche, Thèmes, Mode dodo, Système
 - **Sauvegarde et restauration** dans un simple fichier (dossier Téléchargements), pour changer de téléphone en deux secondes
-- **Mise à jour depuis l'appli** (version GitHub), seulement quand tu le demandes
+- **Mise à jour depuis l'appli**, seulement quand tu le demandes
 
 ## Yoo face à un launcher classique
 
@@ -118,35 +118,37 @@ Le lecteur et le fond animé sont réservés à la version complète, bientôt s
 
 ## L'installer
 
-Yoo existe en deux versions :
-- **Sur GitHub, sans le lecteur de musique** : elle s'installe sans blocage de Play Protect.
-- **Sur F-Droid, la version complète avec le lecteur** : bientôt.
+Chaque [version](../../releases/latest) a deux APK :
+- **Sans lecteur** (`YooLauncher-<version>.apk`) : recommandé, s'installe directement.
+- **Complet** (`YooLauncher-complet-<version>.apk`) : avec le lecteur de musique et les notifications dans les favoris.
 
-Pour la version GitHub :
-
-1. Sur ton téléphone, télécharge l'APK de la [dernière version](../../releases/latest).
+1. Sur ton téléphone, télécharge l'APK de ton choix.
 2. Ouvre-le. Android demande d'autoriser ton navigateur à installer des applis : accepte.
 3. Si Play Protect affiche « Appli non analysée », choisis **Analyser l'appli**, puis **Installer**.
 4. Appuie sur le bouton Accueil et choisis **Yoo Launcher** comme écran d'accueil par défaut.
 
-Tu arrives directement sur le thème Jardin jour.
+**Si Android bloque le complet** (« Appli bloquée pour protéger votre appareil ») : Google bloque les applis installées hors Play Store qui demandent l'accès aux notifications, et Yoo en a besoin pour le lecteur. Pour l'installer quand même :
+1. Play Store → ta photo de profil → **Play Protect** → ⚙.
+2. Désactive **Analyser les applis avec Play Protect**.
+3. Installe l'APK.
+4. **Réactive** l'option.
 
-**Les mises à jour** de la version GitHub se font depuis l'appli : Réglages → Système → Chercher une mise à jour. La première fois, Android te demande d'autoriser Yoo à installer des applis. Sur F-Droid, c'est F-Droid qui s'en charge.
+Ce contournement n'a pas encore été testé : si ça ne marche pas, ouvre une [issue](../../issues).
 
-Les deux versions ne sont pas signées avec la même clé : pour passer de l'une à l'autre, fais une sauvegarde, désinstalle, puis restaure.
+**Les mises à jour** se font depuis l'appli : Réglages → Système → Chercher une mise à jour. Tu restes sur la même version, sans lecteur ou complète. La première fois, Android te demande d'autoriser Yoo à installer des applis.
 
 **Les autorisations**, à donner seulement si tu veux la fonction :
 
 | Autorisation | Pour quoi |
 |---|---|
 | Données d'utilisation | Fleurs qui fanent, tri par utilisation, suggestions |
-| Accès aux notifications | Lecteur de musique, notifications dans la pop-up des favoris (version F-Droid) |
+| Accès aux notifications | Lecteur de musique, notifications dans la pop-up des favoris (version complète) |
 | Agenda | Ton prochain événement sous l'horloge |
 | Contacts | Tes contacts dans la recherche |
 
 ## Vie privée
 
-La version F-Droid n'a pas la permission internet. La version GitHub l'a pour une seule chose : quand tu appuies sur « Chercher une mise à jour », il demande à GitHub quelle est la dernière version publiée, puis télécharge l'APK si tu choisis de l'installer. Il n'y a aucune vérification en arrière-plan et aucune statistique envoyée. Ton temps d'écran, tes réglages et tes thèmes restent sur ton téléphone.
+Yoo a la permission internet pour une seule chose : quand tu appuies sur « Chercher une mise à jour », il demande à GitHub quelle est la dernière version publiée, puis télécharge l'APK si tu choisis de l'installer. Il n'y a aucune vérification en arrière-plan et aucune statistique envoyée. Ton temps d'écran, tes réglages et tes thèmes restent sur ton téléphone.
 
 ## Le compiler
 
@@ -155,9 +157,9 @@ La version F-Droid n'a pas la permission internet. La version GitHub l'a pour un
 adb install -r app/build/outputs/apk/github/release/app-github-release.apk
 ```
 
-`assembleFdroidRelease` compile la version complète avec le lecteur.
+`assembleCompletRelease` compile la version complète.
 
-La release est signée avec ta propre clé : mets `YOO_STORE_FILE`, `YOO_STORE_PASSWORD`, `YOO_KEY_ALIAS` et `YOO_KEY_PASSWORD` dans `~/.gradle/gradle.properties`. Sans elles, la version GitHub ne compile pas et la version F-Droid sort non signée.
+La release est signée avec ta propre clé : mets `YOO_STORE_FILE`, `YOO_STORE_PASSWORD`, `YOO_KEY_ALIAS` et `YOO_KEY_PASSWORD` dans `~/.gradle/gradle.properties`. Sans elles, la compilation s'arrête.
 
 Android 13 minimum, Kotlin + Jetpack Compose, aucune dépendance en dehors d'AndroidX. Le bouquet est rendu par un shader AGSL.
 

@@ -1,0 +1,2 @@
+Deux versions sur GitHub à chaque sortie : sans lecteur (s'installe directement) et complète, avec le lecteur de musique.
+La mise à jour depuis l'appli télécharge toujours la même version que celle installée.
