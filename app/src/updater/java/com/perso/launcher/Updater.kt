@@ -51,7 +51,8 @@ object Updater {
                     UpdateState.UpToDate
                 } else {
                     val assets = latest.getJSONArray("assets")
-                    val apk = (0 until assets.length()).map(assets::getJSONObject).firstOrNull { it.getString("name").endsWith(".apk") }
+                    val name = "${Flavor.apkPrefix}$version.apk"
+                    val apk = (0 until assets.length()).map(assets::getJSONObject).firstOrNull { it.getString("name") == name }
                     if (apk == null) UpdateState.Failed("La version $version n'a pas de fichier APK sur GitHub")
                     else UpdateState.Available(version, apk.getString("browser_download_url"))
                 }
