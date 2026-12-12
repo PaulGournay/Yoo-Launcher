@@ -381,11 +381,28 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
 
     private var controller: MediaController? = null
     private var watched: List<MediaController> = emptyList()
-    private val controllerCallback = object : MediaController.Callback() {
+    private var callbacks: List<Pair<MediaController, SessionCallback>> = emptyList()
+
+    /**
+     * Un écouteur par session. Les lecteurs republient leur état toutes les quelques secondes rien que pour la position
+     * (Tashu : toutes les 3 s) : on ne refait le choix de la session que si l'état change vraiment (lecture, pause…),
+     * sans redemander la liste des sessions au système.
+     */
+    private inner class SessionCallback : MediaController.Callback() {
+        var lastState = -1
         override fun onMetadataChanged(metadata: MediaMetadata?) = updateMedia()
-        override fun onPlaybackStateChanged(state: PlaybackState?) = pickController(sessionManager.getActiveSessions(listenerComponent))
+        override fun onPlaybackStateChanged(state: PlaybackState?) {
+            val code = state?.state ?: PlaybackState.STATE_NONE
+            if (code == lastState) return
+            lastState = code
+            pickController(watched)
+        }
         override fun onSessionDestroyed() = pickController(sessionManager.getActiveSessions(listenerComponent))
     }
+
+    /** Pochette déjà réduite, gardée tant que le morceau ne change pas (la réduire coûte à chaque mise à jour). */
+    private var artKey: String? = null
+    private var artCache: ImageBitmap? = null
     private val sessionsListener = MediaSessionManager.OnActiveSessionsChangedListener { pickController(it.orEmpty()) }
 
     private val audioManager = app.getSystemService(AudioManager::class.java)
@@ -410,7 +427,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         wallpaperManager.removeOnColorsChangedListener(wallpaperListener)
         audioManager.unregisterAudioDeviceCallback(audioCallback)
         if (mediaAccess) sessionManager.removeOnActiveSessionsChangedListener(sessionsListener)
-        watched.forEach { it.unregisterCallback(controllerCallback) }
+        callbacks.forEach { (c, cb) -> c.unregisterCallback(cb) }
     }
 
     fun onResume() {
@@ -1081,9 +1098,14 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         val chosen = sessions.firstOrNull { it.playbackState?.state == PlaybackState.STATE_PLAYING }
             ?: sessions.firstOrNull { it.metadata != null }
         val switched = chosen?.sessionToken != controller?.sessionToken
-        watched.forEach { it.unregisterCallback(controllerCallback) }
-        watched = sessions
-        sessions.forEach { it.registerCallback(controllerCallback, mainHandler) }
+        // On ne réinscrit les écouteurs que si la liste des sessions a changé.
+        if (sessions.map { it.sessionToken } != watched.map { it.sessionToken }) {
+            callbacks.forEach { (c, cb) -> c.unregisterCallback(cb) }
+            callbacks = sessions.map { c ->
+                c to SessionCallback().also { it.lastState = c.playbackState?.state ?: PlaybackState.STATE_NONE; c.registerCallback(it, mainHandler) }
+            }
+            watched = sessions
+        }
         controller = chosen
         updateMedia(switched)
     }
@@ -1092,16 +1114,21 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         val c = controller
         val md = c?.metadata
         val wasPlaying = media?.playing == true
-        media = if (c == null || md == null) null else MediaInfo(
-            title = md.getString(MediaMetadata.METADATA_KEY_TITLE).orEmpty(),
-            artist = md.getString(MediaMetadata.METADATA_KEY_ARTIST)
-                ?: md.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST).orEmpty(),
-            art = (md.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
+        // Même contenu = même objet MediaInfo (pochette réutilisée) : l'état Compose ne change pas, rien n'est redessiné.
+        media = if (c == null || md == null) null else {
+            val title = md.getString(MediaMetadata.METADATA_KEY_TITLE).orEmpty()
+            val artist = md.getString(MediaMetadata.METADATA_KEY_ARTIST)
+                ?: md.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST).orEmpty()
+            val raw = md.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
                 ?: md.getBitmap(MediaMetadata.METADATA_KEY_ART)
-                ?: md.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON))
-                ?.let { it.scale(256, 256 * it.height / it.width.coerceAtLeast(1)).asImageBitmap() },
-            playing = c.playbackState?.state == PlaybackState.STATE_PLAYING,
-        )
+                ?: md.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
+            val key = "${c.sessionToken.hashCode()}|$title|$artist|${md.getString(MediaMetadata.METADATA_KEY_ALBUM)}|${raw?.width}x${raw?.height}"
+            if (key != artKey) {
+                artKey = key
+                artCache = raw?.let { it.scale(256, 256 * it.height / it.width.coerceAtLeast(1)).asImageBitmap() }
+            }
+            MediaInfo(title = title, artist = artist, art = artCache, playing = c.playbackState?.state == PlaybackState.STATE_PLAYING)
+        }
         if (media?.playing == true && (!wasPlaying || switched)) mediaDismissed = false
     }
 
