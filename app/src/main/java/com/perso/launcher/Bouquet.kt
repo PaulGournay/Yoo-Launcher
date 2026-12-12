@@ -33,6 +33,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -50,6 +51,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.nio.ByteBuffer
@@ -66,7 +68,9 @@ enum class BouquetStyle(val label: String, val background: Color, val strength: 
 
 private const val GrowMillis = 3000
 private const val ShimmerMillis = 120L
-private const val WindFrameMillis = 25L
+// Une seule boucle cadence le vent et le scintillement : 66 ms + attente de la vsync ≈ 12 images/s, assez pour un
+// balancement lent ; divise par ~3 le travail du RenderThread (shaders AGSL plein écran) par rapport aux 25 ms d'avant.
+private const val FrameMillis = 66L
 private const val RowRatio = 1.25f
 private const val RampSize = 14
 private const val GustSeconds = 9f
@@ -856,13 +860,6 @@ fun HomeBouquet(style: BouquetStyle, running: Boolean, wilt: Float, vivid: Boole
     LaunchedEffect(running) {
         if (!running) return@LaunchedEffect
         launch {
-            while (true) {
-                delay(ShimmerMillis)
-                withFrameNanos { }
-                tick++
-            }
-        }
-        launch {
             if (growth.value < 1f) growth.animateTo(1f, tween(((1f - growth.value) * GrowMillis).toInt().coerceAtLeast(1), easing = LinearEasing))
         }
         launch {
@@ -874,19 +871,31 @@ fun HomeBouquet(style: BouquetStyle, running: Boolean, wilt: Float, vivid: Boole
                     falls.step(level.value, dt)
                 }
                 if (!moving && !level.isRunning) {
-                    delay(250)
+                    // Au repos, aucun réveil : on attend que le niveau de fanaison change.
+                    val rest = level.value
+                    snapshotFlow { level.value != rest || level.isRunning }.first { it }
                     last = 0L
                 }
             }
         }
         launch {
+            // Vent et scintillement sur les mêmes images, pour ne pas redessiner deux fois à des instants différents.
             var last = 0L
+            var shimmer = 0L
             while (true) {
                 withFrameNanos { now ->
-                    if (last != 0L && growth.value >= 1f) windClock += ((now - last) / 1e9f).coerceAtMost(0.1f)
+                    if (last != 0L) {
+                        val dt = (now - last) / 1e9f
+                        if (growth.value >= 1f) windClock += dt.coerceAtMost(0.25f)
+                        shimmer += now - last
+                    }
                     last = now
+                    if (shimmer >= ShimmerMillis * 1_000_000) {
+                        shimmer %= ShimmerMillis * 1_000_000
+                        tick++
+                    }
                 }
-                delay(WindFrameMillis)
+                delay(FrameMillis)
             }
         }
     }

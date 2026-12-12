@@ -25,8 +25,6 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.BlurredEdgeTreatment
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlendMode
@@ -35,6 +33,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
@@ -43,6 +42,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import androidx.palette.graphics.Palette
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlin.math.PI
 import kotlin.math.abs
@@ -67,6 +67,45 @@ private val VARIED_VALUE = floatArrayOf(1f, 1.2f, 0.75f, 0.9f, 1.1f)
 @Composable
 fun rememberArtworkPalette(art: ImageBitmap?): State<Palette?> = produceState<Palette?>(null, art) {
     value = art?.let { withContext(Dispatchers.Default) { Palette.from(it.asAndroidBitmap()).maximumColorCount(24).generate() } }
+}
+
+// Pochette floutée une seule fois en tout petit : agrandie avec filtrage bilinéaire, elle donne le même
+// fond doux que Modifier.blur(90.dp), sans refaire un flou plein écran à chaque image de la rotation.
+private const val SOFT_ART_PX = 40
+private const val SOFT_ART_RADIUS = 3
+
+
+private fun softArt(art: ImageBitmap): ImageBitmap? {
+    var src = art.asAndroidBitmap()
+    if (src.config == android.graphics.Bitmap.Config.HARDWARE) src = src.copy(android.graphics.Bitmap.Config.ARGB_8888, false) ?: return null
+    // Carré central, comme ContentScale.Crop sur le fond carré : pas de pochette écrasée.
+    val m = minOf(src.width, src.height)
+    val square = android.graphics.Bitmap.createBitmap(src, (src.width - m) / 2, (src.height - m) / 2, m, m)
+    val n = SOFT_ART_PX
+    val small = android.graphics.Bitmap.createScaledBitmap(square, n, n, true)
+    val px = IntArray(n * n).also { small.getPixels(it, 0, n, 0, 0, n, n) }
+    val tmp = IntArray(n * n)
+    // Trois passes de flou boîte ≈ flou gaussien ; bords étendus (comme BlurredEdgeTreatment.Rectangle).
+    repeat(3) {
+        boxBlur(px, tmp, n, horizontal = true)
+        boxBlur(tmp, px, n, horizontal = false)
+    }
+    return android.graphics.Bitmap.createBitmap(px, n, n, android.graphics.Bitmap.Config.ARGB_8888).asImageBitmap()
+}
+
+private fun boxBlur(src: IntArray, dst: IntArray, n: Int, horizontal: Boolean) {
+    val r = SOFT_ART_RADIUS
+    val count = 2 * r + 1
+    for (line in 0 until n) for (i in 0 until n) {
+        var a = 0; var red = 0; var g = 0; var b = 0
+        for (k in -r..r) {
+            val j = (i + k).coerceIn(0, n - 1)
+            val c = if (horizontal) src[line * n + j] else src[j * n + line]
+            a += c ushr 24; red += (c shr 16) and 0xFF; g += (c shr 8) and 0xFF; b += c and 0xFF
+        }
+        val out = ((a / count) shl 24) or ((red / count) shl 16) or ((g / count) shl 8) or (b / count)
+        if (horizontal) dst[line * n + i] = out else dst[i * n + line] = out
+    }
 }
 
 val CloudInkLight = Color(0xFF16161B)
@@ -119,6 +158,8 @@ private fun List<Color>.varied(): List<Color> {
     }
 }
 
+private const val CLOUD_FRAME_MS = 25L
+
 private class CloudBlob(color: Color, alpha: Float) {
     val shader = android.graphics.RadialGradient(
         0f, 0f, 1f,
@@ -137,6 +178,10 @@ fun MusicCloud(art: ImageBitmap?, palette: Palette?, running: Boolean, dark: Boo
     }
     val blobs = remember(colors) { colors.map { CloudBlob(it, 0.8f) } }
     var s by remember { mutableFloatStateOf(0f) }
+    // Calculée hors du Crossfade : l'ancienne pochette reste affichée tant que la nouvelle n'est pas prête.
+    val soft by produceState<ImageBitmap?>(null, art) {
+        value = art?.let { withContext(Dispatchers.Default) { softArt(it) } }
+    }
     LaunchedEffect(running) {
         if (!running) return@LaunchedEffect
         var last = withFrameNanos { it }
@@ -146,14 +191,16 @@ fun MusicCloud(art: ImageBitmap?, palette: Palette?, running: Boolean, dark: Boo
                 last = t
                 s = (s + dt) % CLOUD_LOOP_S
             }
+            // ~30 images/s : le nuage bouge lentement (6°/s), inutile de le redessiner à chaque vsync (60-120 Hz).
+            delay(CLOUD_FRAME_MS)
         }
     }
     BoxWithConstraints(modifier.fillMaxSize().background(if (dark) Color(0xFF111116) else Color(0xFFF2F2F6)), contentAlignment = Alignment.Center) {
         // Carré plus grand que la diagonale de l'écran : en tournant, il couvre toujours tout.
         val side = sqrt(maxWidth.value * maxWidth.value + maxHeight.value * maxHeight.value).dp * 1.15f
-        if (art != null) {
+        soft?.let { blurred ->
             Crossfade(
-                art, animationSpec = tween(1200), label = "cloudArt",
+                blurred, animationSpec = tween(1200), label = "cloudArt",
                 modifier = Modifier.wrapContentSize(unbounded = true).requiredSize(side),
             ) { image ->
                 Image(
@@ -163,8 +210,7 @@ fun MusicCloud(art: ImageBitmap?, palette: Palette?, running: Boolean, dark: Boo
                         .graphicsLayer {
                             rotationZ = s * 6f
                             alpha = if (dark) 0.4f else 0.35f
-                        }
-                        .blur(90.dp, BlurredEdgeTreatment.Rectangle),
+                        },
                 )
             }
         }

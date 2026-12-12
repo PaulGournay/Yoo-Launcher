@@ -217,6 +217,9 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     var favoriteIconSize by mutableStateOf(prefs.favoriteIconSize); private set
     var favoriteLabelSize by mutableStateOf(prefs.favoriteLabelSize); private set
     var favoriteSizeLimit by mutableStateOf(MaxFavoriteSize)
+    // Vrai pendant qu'un doigt touche l'écran (et un court instant après) : les fonds animés se figent
+    // pour laisser tout le GPU à l'interface, qui reste fluide même sur un appareil peu puissant.
+    var touching by mutableStateOf(false)
     val shownFavoriteIconSize get() = min(favoriteIconSize, favoriteSizeLimit)
     val shownFavoriteLabelSize get() = min(favoriteLabelSize, favoriteSizeLimit)
     var movingWidget by mutableStateOf(false); private set

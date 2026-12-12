@@ -132,6 +132,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
@@ -154,6 +155,8 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.max
 import kotlin.math.min
@@ -167,6 +170,7 @@ val LocalWide = staticCompositionLocalOf { false }
 private const val LargeScreenScale = 1.15f
 private val ReadableWidth = 640.dp
 private val WidePopupWidth = 340.dp
+private const val TouchSettleMillis = 800L
 
 fun Modifier.readableWidth(wide: Boolean): Modifier = if (wide) fillMaxWidth().wrapContentWidth().widthIn(max = ReadableWidth) else this
 
@@ -296,7 +300,30 @@ private fun LauncherContent(vm: LauncherViewModel) {
             BackHandler { }
             BackHandler(enabled = vm.drawerOpen) { vm.closeDrawer() }
 
-            Box(Modifier.fillMaxSize()) {
+            val touchScope = rememberCoroutineScope()
+            Box(
+                Modifier.fillMaxSize().pointerInput(Unit) {
+                    // Observe sans consommer (passe Initial) : aucun geste n'est modifié.
+                    var release: Job? = null
+                    try {
+                        awaitPointerEventScope { while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                            if (event.changes.any { it.pressed }) {
+                                release?.cancel()
+                                release = null
+                                vm.touching = true
+                            } else if (vm.touching && release == null) {
+                                // Laisse finir le lancer (fling) d'une liste avant de relancer les animations.
+                                release = touchScope.launch { delay(TouchSettleMillis); vm.touching = false }
+                            }
+                        } }
+                    } finally {
+                        // Détecteur annulé (recomposition, sortie de l'écran) : ne jamais laisser les fonds figés.
+                        release?.cancel()
+                        vm.touching = false
+                    }
+                },
+            ) {
                 val homeAlpha by animateFloatAsState(
                     if (vm.drawerOpen || vm.editingFavorites || vm.editingFolder != null) 0f else 1f,
                     label = "home",

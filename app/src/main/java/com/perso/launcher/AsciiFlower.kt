@@ -11,6 +11,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
@@ -42,12 +43,15 @@ import kotlin.random.Random
 
 const val GardenMillis = 2500
 
-private const val TickMillis = 90L
+// ~6 images/s : chaque image redessine des milliers de glyphes ; au-delà, le coût CPU ne se voit pas à l'écran.
+private const val TickMillis = 160L
+// Rythme des changements de caractères, en ms, indépendant de TickMillis.
+private const val GlyphStepMillis = 90
 private const val GardenAlphaLight = 0.5f
 private const val GardenAlphaDark = 0.6f
 
 @Composable
-fun AsciiGarden(intro: LogoIntro, alpha: () -> Float, modifier: Modifier = Modifier) {
+fun AsciiGarden(intro: LogoIntro, alpha: () -> Float, modifier: Modifier = Modifier, paused: () -> Boolean = { false }) {
     val density = LocalDensity.current
     val surface = MaterialTheme.colorScheme.surface
     val dark = surface.luminance() < 0.5f
@@ -62,10 +66,11 @@ fun AsciiGarden(intro: LogoIntro, alpha: () -> Float, modifier: Modifier = Modif
     val baseline = remember(paint) { cellH / 2f - (paint.fontMetrics.ascent + paint.fontMetrics.descent) / 2f }
     val glyph = remember { CharArray(1) }
     var tick by remember { mutableIntStateOf(0) }
+    val isPaused by rememberUpdatedState(paused)
 
     LaunchedEffect(Unit) {
         while (true) {
-            snapshotFlow { alpha() > 0f }.first { it }
+            snapshotFlow { alpha() > 0f && !isPaused() }.first { it }
             delay(TickMillis)
             withFrameNanos { }
             tick++
@@ -105,7 +110,7 @@ fun AsciiGarden(intro: LogoIntro, alpha: () -> Float, modifier: Modifier = Modif
                     if (a >= 0.5f) occupied[index] = true
                     val chars = cell.chars
                     glyph[0] = if (chars.length == 1) chars[0] else {
-                        val h = mixHash(cell.seed, t / (5 + cell.seed % 11))
+                        val h = mixHash(cell.seed, (t * TickMillis / (GlyphStepMillis * (5 + cell.seed % 11))).toInt())
                         if (cell.spark || h % 4 == 0) chars[1 + (h ushr 3) % (chars.length - 1)] else chars[0]
                     }
                     paint.color = colors[i]

@@ -171,7 +171,7 @@ fun SettingsScreen(vm: LauncherViewModel, onClose: () -> Unit, onBackup: () -> U
     Surface(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { } }, color = MaterialTheme.colorScheme.surface) {
         AnimatedContent(stack.last(), transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "settings") { page ->
             val logo = if (page == Page.MAIN) rememberLogoIntro(logoPlayed) { logoPlayed = true } else null
-            SettingsPage(page.title, logo) {
+            SettingsPage(page.title, logo, paused = { vm.touching }) {
                 when (page) {
                     Page.MAIN -> MainPage(vm, open)
                     Page.HOME -> HomePage(vm, onClose, onEnableEvent)
@@ -197,7 +197,7 @@ fun SettingsScreen(vm: LauncherViewModel, onClose: () -> Unit, onBackup: () -> U
 }
 
 @Composable
-private fun SettingsPage(title: String, logo: LogoIntro?, content: @Composable ColumnScope.() -> Unit) {
+private fun SettingsPage(title: String, logo: LogoIntro?, paused: () -> Boolean, content: @Composable ColumnScope.() -> Unit) {
     val scroll = rememberScrollState()
     val density = LocalDensity.current
     val threshold = with(density) { PillThreshold.toPx() }
@@ -220,7 +220,7 @@ private fun SettingsPage(title: String, logo: LogoIntro?, content: @Composable C
                 .padding(bottom = 24.dp),
         ) {
             Box(Modifier.fillMaxWidth().height(headerHeight).then(if (logo != null) Modifier.zIndex(1f) else Modifier)) {
-                if (logo != null) AsciiGarden(logo, alpha = { (1f - collapse() * 2f).coerceIn(0f, 1f) }, modifier = Modifier.matchParentSize())
+                if (logo != null) AsciiGarden(logo, alpha = { (1f - collapse() * 2f).coerceIn(0f, 1f) }, modifier = Modifier.matchParentSize(), paused = paused)
                 Column(
                     Modifier.fillMaxSize(),
                     verticalArrangement = Arrangement.Center,
