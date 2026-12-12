@@ -23,6 +23,8 @@ class MainActivity : ComponentActivity() {
             statusBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
         )
+        // Créer le ViewModel ici : son init écrit des états Compose, interdit dans le snapshot en lecture seule de snapshotFlow.
+        val vm = vm
         lifecycleScope.launch {
             snapshotFlow { vm.largeScreen || vm.allowRotation }.collect { rotates ->
                 requestedOrientation = if (rotates) ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED else ActivityInfo.SCREEN_ORIENTATION_NOSENSOR

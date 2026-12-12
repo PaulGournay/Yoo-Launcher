@@ -1,0 +1,1 @@
+Corrige le plantage au lancement de la 0.8.1.

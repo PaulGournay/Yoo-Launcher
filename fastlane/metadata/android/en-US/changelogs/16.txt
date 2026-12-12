@@ -1,0 +1,1 @@
+Fixes the crash on launch in 0.8.1.
