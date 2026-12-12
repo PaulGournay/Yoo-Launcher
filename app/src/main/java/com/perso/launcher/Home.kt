@@ -230,12 +230,12 @@ fun Home(vm: LauncherViewModel, covered: Boolean, onAppMenu: (AppEntry) -> Unit,
 
     CompositionLocalProvider(LocalInk provides ink, LocalClockInk provides clockInk, LocalHalo provides (vm.bouquet != null)) {
         Box(Modifier.fillMaxSize()) {
-            vm.bouquet?.let { HomeBouquet(it, running = !covered && resumed.isAtLeast(Lifecycle.State.RESUMED), wilt = vm.wilt, vivid = vm.wiltOn, demo = vm.wiltDemo) }
+            vm.bouquet?.let { HomeBouquet(it, running = !covered && !vm.touching && resumed.isAtLeast(Lifecycle.State.RESUMED), wilt = vm.wilt, vivid = vm.wiltOn, demo = vm.wiltDemo) }
             AnimatedVisibility(vm.sleeping, enter = fadeIn(tween(600)), exit = fadeOut(tween(600))) {
                 Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.65f)))
             }
             AnimatedVisibility(cloud, enter = fadeIn(tween(600)), exit = fadeOut(tween(600))) {
-                MusicCloud(cloudArt, palette, running = cloud && !covered && resumed.isAtLeast(Lifecycle.State.RESUMED), dark = dark)
+                MusicCloud(cloudArt, palette, running = cloud && !covered && !vm.touching && resumed.isAtLeast(Lifecycle.State.RESUMED), dark = dark)
             }
             HomeLayers(vm, onAppMenu, onFolderMenu, onSettings, onWidgetMenu)
         }

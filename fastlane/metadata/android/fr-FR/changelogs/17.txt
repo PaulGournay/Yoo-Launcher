@@ -1,0 +1,2 @@
+Consomme moins de batterie : animations de fond plus légères.
+Les fonds animés se figent pendant que vous touchez l'écran, pour un défilement plus fluide.

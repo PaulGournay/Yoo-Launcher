@@ -59,5 +59,7 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         if (!isChangingConfigurations) vm.goHome()
+        // Une autre appli passe devant pendant un toucher : l'UP peut ne jamais arriver jusqu'à nous.
+        vm.touching = false
     }
 }

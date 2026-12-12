@@ -1,0 +1,2 @@
+Uses less battery: lighter background animations.
+Animated backgrounds pause while you touch the screen, for smoother scrolling.
