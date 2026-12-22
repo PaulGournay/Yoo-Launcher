@@ -103,3 +103,10 @@ fun DrawScope.drawTag(color: Color) {
     }
     drawCircle(color, size.width * 0.06f, Offset(size.width * 0.33f, size.width * 0.33f))
 }
+
+/** Gestes : doigt posé et onde autour. */
+fun DrawScope.drawTouch(color: Color) {
+    val w = size.width
+    drawCircle(color, w * 0.14f, Offset(w * 0.5f, w * 0.5f))
+    drawCircle(color, w * 0.38f, Offset(w * 0.5f, w * 0.5f), style = Stroke(w * LINE))
+}

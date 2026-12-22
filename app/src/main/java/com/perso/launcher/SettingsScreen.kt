@@ -67,7 +67,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -115,6 +114,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
@@ -141,12 +145,14 @@ private enum class Page(val title: String) {
     MINE("Mes thèmes"),
     HISTORY("Historique"),
     SLEEP("Mode dodo"),
+    GESTURES("Gestes"),
     SYSTEM("Système"),
 }
 
 private val InkSwatches = listOf(
-    0xFF111111, 0xFFFFFFFF, 0xFF4A2E26, 0xFF2F2B28, 0xFF39FF6A, 0xFFF3E9D8, 0xFFD9CCFF, 0xFFFFC9B5, 0xFF9AD7FF,
-).map { it.toInt() }
+    0xFF111111 to "Noir", 0xFFFFFFFF to "Blanc", 0xFF4A2E26 to "Brun", 0xFF2F2B28 to "Anthracite", 0xFF39FF6A to "Vert",
+    0xFFF3E9D8 to "Crème", 0xFFD9CCFF to "Lavande", 0xFFFFC9B5 to "Pêche", 0xFF9AD7FF to "Bleu ciel",
+).map { (color, name) -> color.toInt() to name }
 
 private val HeaderHeight = 200.dp
 private val SubHeaderHeight = 112.dp
@@ -176,7 +182,7 @@ fun SettingsScreen(vm: LauncherViewModel, onClose: () -> Unit, onBackup: () -> U
     Surface(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { } }, color = MaterialTheme.colorScheme.surface) {
         AnimatedContent(stack.last(), transitionSpec = { fadeIn() togetherWith fadeOut() }, label = "settings") { page ->
             val logo = if (page == Page.MAIN) rememberLogoIntro(logoPlayed) { logoPlayed = true } else null
-            SettingsPage(page.title, logo, paused = { vm.touching }) {
+            SettingsPage(page.title, logo, paused = { vm.touching }, onBack = { stack = stack.dropLast(1) }) {
                 when (page) {
                     Page.MAIN -> MainPage(vm, open)
                     Page.HOME -> HomePage(vm, onClose, onEnableEvent)
@@ -188,6 +194,7 @@ fun SettingsScreen(vm: LauncherViewModel, onClose: () -> Unit, onBackup: () -> U
                     Page.MINE -> MyThemesPage(vm)
                     Page.HISTORY -> HistoryPage(vm)
                     Page.SLEEP -> SleepPage(vm)
+                    Page.GESTURES -> GesturesPage(vm)
                     Page.SYSTEM -> SystemPage(vm, onBackup)
                 }
             }
@@ -196,13 +203,13 @@ fun SettingsScreen(vm: LauncherViewModel, onClose: () -> Unit, onBackup: () -> U
         AnimatedVisibility(visible = editing != null, enter = fadeIn(), exit = fadeOut()) {
             var last by remember { mutableStateOf(editing) }
             if (editing != null) last = editing
-            last?.let { ThemeEditor(vm, it, onClose = { editing = null }) }
+            last?.let { ThemeEditor(vm, it, active = editing != null, onClose = { editing = null }) }
         }
     }
 }
 
 @Composable
-private fun SettingsPage(title: String, logo: LogoIntro?, paused: () -> Boolean, content: @Composable ColumnScope.() -> Unit) {
+private fun SettingsPage(title: String, logo: LogoIntro?, paused: () -> Boolean, onBack: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
     val scroll = rememberScrollState()
     val density = LocalDensity.current
     val threshold = with(density) { PillThreshold.toPx() }
@@ -264,6 +271,7 @@ private fun SettingsPage(title: String, logo: LogoIntro?, paused: () -> Boolean,
                         fontWeight = FontWeight.Light,
                         textAlign = TextAlign.Center,
                         modifier = Modifier
+                            .semantics { heading() }
                             .padding(horizontal = 32.dp)
                             .then(
                                 if (logo == null) Modifier else Modifier.graphicsLayer {
@@ -296,6 +304,7 @@ private fun SettingsPage(title: String, logo: LogoIntro?, paused: () -> Boolean,
                     .padding(horizontal = 24.dp, vertical = 10.dp),
             )
         }
+        if (logo == null) Box(Modifier.padding(start = 16.dp, top = 6.dp)) { RoundButton("Retour", onBack) { drawBack(it) } }
     }
 }
 
@@ -336,7 +345,7 @@ internal fun SettingRow(
         }
         trailing?.let {
             Spacer(Modifier.width(12.dp))
-            it()
+            CompositionLocalProvider(LocalRowTitle provides title, content = it)
         }
     }
 }
@@ -366,6 +375,7 @@ private fun MainPage(vm: LauncherViewModel, open: (Page) -> Unit) {
     SettingRow("Applis & recherche", "Tri, calcul, contacts, applis masquées", icon = { drawMagnifier(it) }) { open(Page.APPS) }
     SettingRow("Thèmes", "Apparence, fond, icônes, fleurs qui fanent", icon = { drawBrush(it) }) { open(Page.THEMES) }
     SettingRow("Mode dodo", "Accueil sombre la nuit", icon = { drawMoon(it) }) { open(Page.SLEEP) }
+    SettingRow("Gestes", "Tout ce que tu peux faire du bout du doigt", icon = { drawTouch(it) }) { open(Page.GESTURES) }
     SettingRow("Système", if (Flavor.updates) "Accueil par défaut, sauvegarde, mises à jour" else "Accueil par défaut, sauvegarde", icon = { drawDots(it) }) { open(Page.SYSTEM) }
 }
 
@@ -378,19 +388,19 @@ private fun HomePage(vm: LauncherViewModel, onClose: () -> Unit, onEnableEvent: 
         "Calendrier",
         "Afficher le prochain événement",
         icon = { drawCalendar(it) },
-        trailing = { Switch(checked = eventOn, onCheckedChange = { if (it) onEnableEvent() else vm.updateShowEvent(false) }) },
+        trailing = { RowSwitch(checked = eventOn, onCheckedChange = { if (it) onEnableEvent() else vm.updateShowEvent(false) }) },
     ) { if (!eventOn) onEnableEvent() else vm.updateShowEvent(false) }
     SettingRow(
         "Afficher le pourcentage de batterie",
         icon = { drawBattery(it) },
-        trailing = { Switch(checked = vm.showBattery, onCheckedChange = { vm.updateShowBattery(it) }) },
+        trailing = { RowSwitch(checked = vm.showBattery, onCheckedChange = { vm.updateShowBattery(it) }) },
     ) { vm.updateShowBattery(!vm.showBattery) }
     if (!vm.largeScreen) {
         SettingRow(
             "Autoriser la rotation",
             "L'accueil passe en paysage avec le téléphone",
             icon = { drawRotatePhone(it) },
-            trailing = { Switch(checked = vm.allowRotation, onCheckedChange = { vm.updateAllowRotation(it) }) },
+            trailing = { RowSwitch(checked = vm.allowRotation, onCheckedChange = { vm.updateAllowRotation(it) }) },
         ) { vm.updateAllowRotation(!vm.allowRotation) }
     }
     SettingRow("Modifier le widget", "Déplacer et redimensionner", icon = { drawUpDown(it) }) { onClose(); vm.startMovingWidget() }
@@ -403,7 +413,7 @@ private fun WiltSettings(vm: LauncherViewModel, onClose: () -> Unit) {
         "Fleurs qui fanent",
         if (vm.bouquet == null) "Choisis d'abord un thème Jardin pour voir l'effet" else "Quand tu passes trop de temps sur les réseaux",
         icon = { drawFlower(it) },
-        trailing = { Switch(checked = vm.wiltOn, onCheckedChange = { vm.updateWiltOn(it) }) },
+        trailing = { RowSwitch(checked = vm.wiltOn, onCheckedChange = { vm.updateWiltOn(it) }) },
     ) { vm.updateWiltOn(!vm.wiltOn) }
     if (!vm.wiltOn) return
     SettingRow(
@@ -412,6 +422,7 @@ private fun WiltSettings(vm: LauncherViewModel, onClose: () -> Unit) {
         icon = { drawHourglass(it) },
         below = {
             Slider(
+                modifier = Modifier.semantics { contentDescription = "Fleurs fanées à"; stateDescription = durationText(vm.wiltMinutes) },
                 value = vm.wiltMinutes.toFloat(),
                 onValueChange = { vm.updateWiltMinutes((it / WILT_STEP_MINUTES).roundToInt() * WILT_STEP_MINUTES) },
                 valueRange = MIN_WILT_MINUTES.toFloat()..MAX_WILT_MINUTES.toFloat(),
@@ -463,13 +474,13 @@ private fun FavoritesPage(vm: LauncherViewModel, onClose: () -> Unit) {
         "Pop-up en glissant à droite",
         if (vm.player) "Sur un favori : raccourcis et notifs" else "Sur un favori : raccourcis",
         icon = { drawArrowOut(it) },
-        trailing = { Switch(checked = vm.popupOnSwipe, onCheckedChange = { vm.updatePopupOnSwipe(it) }) },
+        trailing = { RowSwitch(checked = vm.popupOnSwipe, onCheckedChange = { vm.updatePopupOnSwipe(it) }) },
     ) { vm.updatePopupOnSwipe(!vm.popupOnSwipe) }
     SettingRow(
         "Suggérer une appli selon l'heure",
         "Sous tes favoris : celle que tu ouvres d'habitude à ce moment",
         icon = { drawBulb(it) },
-        trailing = { Switch(checked = vm.suggestUsed, onCheckedChange = { vm.updateSuggestUsed(it) }) },
+        trailing = { RowSwitch(checked = vm.suggestUsed, onCheckedChange = { vm.updateSuggestUsed(it) }) },
     ) { vm.updateSuggestUsed(!vm.suggestUsed) }
     if (vm.suggestUsed && !vm.usageAccess) {
         SettingRow("Autoriser l'accès aux données d'utilisation", "Sans lui, aucune suggestion", icon = { drawInfo(it) }) {
@@ -492,7 +503,7 @@ private fun MusicPage(vm: LauncherViewModel, onClose: () -> Unit) {
             "Afficher le lecteur multimédia",
             "Pendant la lecture de musique",
             icon = { drawPlay(it) },
-            trailing = { Switch(checked = vm.showMedia, onCheckedChange = { vm.updateShowMedia(it) }) },
+            trailing = { RowSwitch(checked = vm.showMedia, onCheckedChange = { vm.updateShowMedia(it) }) },
         ) { vm.updateShowMedia(!vm.showMedia) }
         if (vm.showMedia) {
             SettingRow(
@@ -508,7 +519,7 @@ private fun MusicPage(vm: LauncherViewModel, onClose: () -> Unit) {
             "Fond animé pendant la musique",
             if (vm.musicCloud) vm.musicBackground.hint else "Aux couleurs de la pochette",
             icon = { drawWaves(it) },
-            trailing = { Switch(checked = vm.musicCloud, onCheckedChange = { vm.updateMusicCloud(it) }) },
+            trailing = { RowSwitch(checked = vm.musicCloud, onCheckedChange = { vm.updateMusicCloud(it) }) },
             below = if (!vm.musicCloud) null else ({
                 MusicBackgroundPicker(vm)
             }),
@@ -586,6 +597,7 @@ private fun SizeSlider(label: String, value: Float, limit: Float, onChange: (Flo
         )
     }
     Slider(
+        modifier = Modifier.semantics { contentDescription = label; stateDescription = percent(shown) },
         value = shown,
         onValueChange = { onChange(((it * 20).roundToInt() / 20f).coerceAtMost(limit)) },
         onValueChangeFinished = onDone,
@@ -602,7 +614,7 @@ private fun SleepPage(vm: LauncherViewModel) {
         "Mode dodo",
         "Accueil sombre, va dormir 😴",
         icon = { drawMoon(it) },
-        trailing = { Switch(checked = vm.sleepOn, onCheckedChange = { vm.updateSleepOn(it) }) },
+        trailing = { RowSwitch(checked = vm.sleepOn, onCheckedChange = { vm.updateSleepOn(it) }) },
     ) { vm.updateSleepOn(!vm.sleepOn) }
     SettingRow("Début", icon = { drawClockFace(it) }, trailing = { Text(clockText(vm.sleepStart), fontSize = 17.sp) }) { picking = true }
     SettingRow("Fin", icon = { drawClockFace(it) }, trailing = { Text(clockText(vm.sleepEnd), fontSize = 17.sp) }) { picking = false }
@@ -655,7 +667,7 @@ private fun AppsPage(vm: LauncherViewModel) {
         "Trier chaque lettre par utilisation",
         if (vm.sortByUsage && !vm.usageAccess) "Sans effet tant que l'accès ci-dessous n'est pas autorisé" else "Les plus ouvertes en premier",
         icon = { drawUpDown(it) },
-        trailing = { Switch(checked = vm.sortByUsage, onCheckedChange = { vm.updateSortByUsage(it) }) },
+        trailing = { RowSwitch(checked = vm.sortByUsage, onCheckedChange = { vm.updateSortByUsage(it) }) },
     ) { vm.updateSortByUsage(!vm.sortByUsage) }
     if (vm.sortByUsage && !vm.usageAccess) {
         SettingRow("Autoriser l'accès aux données d'utilisation", "Pour savoir quelles applis tu ouvres le plus", icon = { drawInfo(it) }) {
@@ -667,18 +679,18 @@ private fun AppsPage(vm: LauncherViewModel) {
         "Calcul et conversions",
         "Tape 12×3 ou 5 km en miles",
         icon = { drawCalculator(it) },
-        trailing = { Switch(checked = vm.smartCalc, onCheckedChange = { vm.updateSmartCalc(it) }) },
+        trailing = { RowSwitch(checked = vm.smartCalc, onCheckedChange = { vm.updateSmartCalc(it) }) },
     ) { vm.updateSmartCalc(!vm.smartCalc) }
     SettingRow(
         "Contacts dans la recherche",
         icon = { drawPerson(it) },
-        trailing = { Switch(checked = vm.smartContacts, onCheckedChange = { vm.updateSmartContacts(it) }) },
+        trailing = { RowSwitch(checked = vm.smartContacts, onCheckedChange = { vm.updateSmartContacts(it) }) },
     ) { vm.updateSmartContacts(!vm.smartContacts) }
     SettingRow(
         "Actions rapides",
         "Appeler, SMS, minuteur, réveil",
         icon = { drawBolt(it) },
-        trailing = { Switch(checked = vm.smartActions, onCheckedChange = { vm.updateSmartActions(it) }) },
+        trailing = { RowSwitch(checked = vm.smartActions, onCheckedChange = { vm.updateSmartActions(it) }) },
     ) { vm.updateSmartActions(!vm.smartActions) }
     SettingLabel("Applis masquées")
     SettingRow(
@@ -820,7 +832,7 @@ private fun MyThemesPage(vm: LauncherViewModel) {
             theme.name,
             "Horloge ${theme.clock.label} · Police ${theme.font.label}",
             leading = { ThemePreview(vm, theme, Modifier.size(48.dp, 100.dp)) },
-            trailing = { DeleteButton { vm.deleteMyTheme(theme.name) } },
+            trailing = { DeleteButton(theme.name) { vm.deleteMyTheme(theme.name) } },
         ) {
             vm.applyTheme(theme)
             toast(context, "Thème appliqué")
@@ -837,8 +849,18 @@ private fun MyThemesPage(vm: LauncherViewModel) {
 }
 
 @Composable
-private fun DeleteButton(onClick: () -> Unit) {
-    Box(Modifier.size(40.dp).clip(CircleShape).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+private fun DeleteButton(name: String, onDelete: () -> Unit) {
+    var asking by remember { mutableStateOf(false) }
+    if (asking) {
+        AlertDialog(
+            onDismissRequest = { asking = false },
+            title = { Text("Supprimer « $name » ?") },
+            text = { Text("Ton accueil actuel ne change pas.") },
+            confirmButton = { TextButton(onClick = { asking = false; onDelete() }) { Text("Supprimer") } },
+            dismissButton = { TextButton(onClick = { asking = false }) { Text("Annuler") } },
+        )
+    }
+    Box(Modifier.size(48.dp).clip(CircleShape).clickable { asking = true }.described("Supprimer $name"), contentAlignment = Alignment.Center) {
         CompositionLocalProvider(LocalInk provides MaterialTheme.colorScheme.onSurfaceVariant) {
             Glyph(Modifier.size(20.dp)) { drawCross(it) }
         }
@@ -871,7 +893,7 @@ private fun HistoryPage(vm: LauncherViewModel) {
             theme.name,
             "Jusqu'au ${format.format(Date(entry.until))}" + if (unknown) " · fond non enregistré" else "",
             leading = { ThemePreview(vm, theme, Modifier.size(48.dp, 100.dp)) },
-            trailing = { DeleteButton { vm.deleteHistory(entry.until) } },
+            trailing = { DeleteButton(theme.name) { vm.deleteHistory(entry.until) } },
             below = if (unknown) {
                 {
                     TextButton(
@@ -974,7 +996,7 @@ fun ThemePreview(vm: LauncherViewModel, theme: Theme, modifier: Modifier = Modif
                     modifier = Modifier.align(Alignment.BottomCenter).padding(start = d(24f), end = d(24f), bottom = d(28f)),
                 )
             }
-            theme.garden?.let { Bouquet(it, progress = { 1f }, tick = { 0 }, vivid = vm.wiltOn, modifier = Modifier.fillMaxSize()) }
+            theme.garden?.let { Bouquet(it, progress = { 1f }, tick = { 0 }, vivid = vm.wiltOn, modifier = Modifier.fillMaxSize().background(it.background)) }
             CompositionLocalProvider(LocalInk provides ink, LocalIconBadge provides theme.badge) {
                 ProvideTextStyle(LocalTextStyle.current.copy(fontFamily = listFamily(theme.font), color = ink)) {
                     Column(Modifier.fillMaxSize().padding(top = d(44f), end = d(58f))) {
@@ -1042,14 +1064,15 @@ internal fun PreviewClock(style: ClockStyle, ink: Color, availableWidth: Dp, siz
 }
 
 @Composable
-private fun RoundButton(onClick: () -> Unit, draw: DrawScope.(Color) -> Unit) {
+private fun RoundButton(label: String, onClick: () -> Unit, draw: DrawScope.(Color) -> Unit) {
     Box(
         Modifier
             .size(52.dp)
             .shadow(4.dp, CircleShape)
             .clip(CircleShape)
             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-            .clickable(onClick = onClick),
+            .clickable(onClick = onClick)
+            .described(label),
         contentAlignment = Alignment.Center,
     ) {
         CompositionLocalProvider(LocalInk provides MaterialTheme.colorScheme.onSurface) { Glyph(Modifier.size(22.dp), draw) }
@@ -1067,16 +1090,28 @@ private val EditorTabs = listOf(
 )
 
 @Composable
-private fun ThemeEditor(vm: LauncherViewModel, initial: Theme, onClose: () -> Unit) {
+private fun ThemeEditor(vm: LauncherViewModel, initial: Theme, active: Boolean, onClose: () -> Unit) {
     val context = LocalContext.current
     var draft by remember(initial) { mutableStateOf(initial) }
     val initialFile = remember(initial) { initial.wallFile }
     var tab by remember { mutableIntStateOf(0) }
+    var leaving by remember { mutableStateOf(false) }
+    val leave = { if (draft == initial) onClose() else leaving = true }
+    BackHandler(enabled = active, onBack = leave)
+    if (leaving) {
+        AlertDialog(
+            onDismissRequest = { leaving = false },
+            title = { Text("Quitter sans appliquer ?") },
+            text = { Text("Tes changements sur ce thème seront perdus.") },
+            confirmButton = { TextButton(onClick = { leaving = false; onClose() }) { Text("Quitter") } },
+            dismissButton = { TextButton(onClick = { leaving = false }) { Text("Continuer") } },
+        )
+    }
     Surface(Modifier.fillMaxSize().pointerInput(Unit) { detectTapGestures { } }, color = MaterialTheme.colorScheme.surface) {
         Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(bottom = 12.dp)) {
             Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-                RoundButton(onClick = onClose) { drawBack(it) }
-                RoundButton(onClick = {
+                RoundButton("Retour", leave) { drawBack(it) }
+                RoundButton("Appliquer le thème", onClick = {
                     vm.applyTheme(draft, name = if (draft == initial) initial.name else "Personnalisé")
                     toast(context, "Thème appliqué")
                     onClose()
@@ -1109,6 +1144,7 @@ private fun ThemeEditor(vm: LauncherViewModel, initial: Theme, onClose: () -> Un
                             .clip(CircleShape)
                             .background(if (i == tab) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
                             .clickable { tab = i }
+                            .semantics { selected = i == tab }
                             .padding(vertical = 8.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
@@ -1138,7 +1174,7 @@ private fun IconsTab(vm: LauncherViewModel, draft: Theme, onChange: (Theme) -> U
                 Text("Pastilles", fontSize = 17.sp)
                 Text("Un rond derrière chaque icône", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            Switch(checked = draft.badge, onCheckedChange = { onChange(draft.copy(badge = it)) })
+            CompositionLocalProvider(LocalRowTitle provides "Pastilles") { RowSwitch(checked = draft.badge, onCheckedChange = { onChange(draft.copy(badge = it)) }) }
         }
     }
 }
@@ -1183,7 +1219,7 @@ private fun ColorTab(draft: Theme, onChange: (Theme) -> Unit) {
         Box(Modifier.height(48.dp), contentAlignment = Alignment.Center) {
             FilterChip(selected = draft.ink == null, onClick = { onChange(draft.copy(ink = null)) }, label = { Text("Auto") })
         }
-        InkSwatches.forEach { color ->
+        InkSwatches.forEach { (color, name) ->
             val selected = draft.ink == color
             Box(
                 Modifier
@@ -1193,7 +1229,8 @@ private fun ColorTab(draft: Theme, onChange: (Theme) -> Unit) {
                     .clip(CircleShape)
                     .background(Color(color))
                     .border(1.dp, outline, CircleShape)
-                    .clickable { onChange(draft.copy(ink = color)) },
+                    .clickable { onChange(draft.copy(ink = color)) }
+                    .semantics { contentDescription = name; this.selected = selected },
             )
         }
     }
@@ -1242,7 +1279,8 @@ private fun WallpaperChoice(label: String, selected: Boolean, onClick: () -> Uni
                 .padding(if (selected) 3.dp else 1.dp)
                 .clip(shape)
                 .background(MaterialTheme.colorScheme.surfaceVariant)
-                .clickable(onClick = onClick),
+                .clickable(onClick = onClick)
+                .semantics { contentDescription = label; this.selected = selected },
             contentAlignment = Alignment.Center,
             content = content,
         )

@@ -95,7 +95,6 @@ import androidx.compose.material3.ProvideTextStyle
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Typography
@@ -144,6 +143,10 @@ import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -617,7 +620,7 @@ fun AppRow(
 ) = ItemRow(app.label, iconStyle != IconStyle.NONE, big, onClick, onLongClick, modifier, highlighted, lift, iconScale, labelScale) { AppIcon(app, iconStyle, it) }
 
 @Composable
-fun FolderRow(vm: LauncherViewModel, folder: Folder, big: Boolean, onLongClick: (() -> Unit)?, lift: Float = 0f, iconScale: Float = 1f, labelScale: Float = 1f) {
+fun FolderRow(vm: LauncherViewModel, folder: Folder, big: Boolean, onLongClick: (() -> Unit)?, modifier: Modifier = Modifier, lift: Float = 0f, iconScale: Float = 1f, labelScale: Float = 1f) {
     var bounds by remember { mutableStateOf(Rect.Zero) }
     ItemRow(
         folder.name,
@@ -625,7 +628,7 @@ fun FolderRow(vm: LauncherViewModel, folder: Folder, big: Boolean, onLongClick: 
         big,
         onClick = { vm.openFolder = OpenFolder(folder.id, bounds) },
         onLongClick = onLongClick,
-        modifier = Modifier.onGloballyPositioned { bounds = it.boundsInRoot() },
+        modifier = modifier.onGloballyPositioned { bounds = it.boundsInRoot() },
         lift = lift,
         iconScale = iconScale,
         labelScale = labelScale,
@@ -712,7 +715,7 @@ private fun IconPicker(vm: LauncherViewModel, id: String) {
             modifier = Modifier.weight(1f),
         ) {
             item(key = "default") {
-                IconCell(selected = folder.icon == null, onClick = { vm.setFolderIcon(id, null) }) {
+                IconCell("Icône de dossier", selected = folder.icon == null, onClick = { vm.setFolderIcon(id, null) }) {
                     Glyph(Modifier.size(32.dp)) { drawFolder(it) }
                 }
             }
@@ -720,8 +723,8 @@ private fun IconPicker(vm: LauncherViewModel, id: String) {
                 val bitmap by produceState<ImageBitmap?>(null, name) {
                     value = withContext(Dispatchers.IO) { vm.loadPackDrawable(name) }
                 }
-                IconCell(selected = folder.icon == name, onClick = { vm.setFolderIcon(id, name) }) {
-                    bitmap?.let { Image(it, name, Modifier.size(32.dp), colorFilter = ColorFilter.tint(ink)) }
+                IconCell(name.replace('_', ' '), selected = folder.icon == name, onClick = { vm.setFolderIcon(id, name) }) {
+                    bitmap?.let { Image(it, null, Modifier.size(32.dp), colorFilter = ColorFilter.tint(ink)) }
                 }
             }
         }
@@ -729,7 +732,7 @@ private fun IconPicker(vm: LauncherViewModel, id: String) {
 }
 
 @Composable
-private fun IconCell(selected: Boolean, onClick: () -> Unit, content: @Composable () -> Unit) {
+private fun IconCell(label: String, selected: Boolean, onClick: () -> Unit, content: @Composable () -> Unit) {
     val ink = LocalInk.current
     Box(
         Modifier
@@ -737,7 +740,8 @@ private fun IconCell(selected: Boolean, onClick: () -> Unit, content: @Composabl
             .size(64.dp)
             .clip(RoundedCornerShape(16.dp))
             .background(if (selected) ink.copy(alpha = 0.12f) else Color.Transparent)
-            .clickable(onClick = onClick),
+            .clickable(onClick = onClick)
+            .semantics { contentDescription = label; this.selected = selected },
         contentAlignment = Alignment.Center,
     ) { content() }
 }
@@ -1185,14 +1189,14 @@ private fun PickerScreen(
                         .padding(start = 12.dp, end = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Checkbox(checked = true, onCheckedChange = { onToggle(item.key) })
+                    Checkbox(checked = true, onCheckedChange = { onToggle(item.key) }, modifier = Modifier.described(item.label))
                     item.icon(28.dp)
                     Text(
                         item.label, color = ink, fontSize = 17.sp, fontWeight = FontWeight.Light, maxLines = 1,
                         overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(start = 16.dp),
                     )
                     Box(Modifier.width(48.dp).fillMaxHeight(), contentAlignment = Alignment.Center) {
-                        Text("≡", color = ink.copy(alpha = 0.6f), fontSize = 26.sp)
+                        Text("≡", color = ink.copy(alpha = 0.6f), fontSize = 26.sp, modifier = Modifier.clearAndSetSemantics { contentDescription = "Déplacer ${item.label}" })
                     }
                 }
             }
@@ -1207,7 +1211,7 @@ private fun PickerScreen(
                         .padding(start = 12.dp, end = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Checkbox(checked = false, onCheckedChange = { onToggle(item.key) })
+                    Checkbox(checked = false, onCheckedChange = { onToggle(item.key) }, modifier = Modifier.described(item.label))
                     item.icon(28.dp)
                     Text(
                         item.label, color = ink, fontSize = 17.sp, fontWeight = FontWeight.Light, maxLines = 1,
@@ -1251,7 +1255,7 @@ private fun FavoritesEditor(vm: LauncherViewModel) {
                     .padding(start = 12.dp, end = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Checkbox(checked = false, onCheckedChange = { vm.toggleFavorite(folder.id) })
+                Checkbox(checked = false, onCheckedChange = { vm.toggleFavorite(folder.id) }, modifier = Modifier.described(folder.name))
                 FolderIcon(vm, folder, 28.dp)
                 Text(folder.name, color = ink, fontSize = 17.sp, fontWeight = FontWeight.Light, modifier = Modifier.padding(start = 16.dp))
             }
@@ -1303,7 +1307,7 @@ private fun FolderMenu(vm: LauncherViewModel, id: String, onDone: () -> Unit, on
             "Trouver dans la recherche",
             icon = glyph { drawMagnifier(it) },
             circled = true,
-            trailing = { Switch(checked = folder.inList, onCheckedChange = { vm.setFolderInList(id, it) }) },
+            trailing = { RowSwitch(checked = folder.inList, onCheckedChange = { vm.setFolderInList(id, it) }) },
         ) { vm.setFolderInList(id, !folder.inList) }
         MenuCard(if (onHome) "Retirer des favoris" else "Ajouter aux favoris", icon = glyph { drawStar(it) }, circled = true, trailing = null) {
             vm.toggleFavorite(id); onDone()
@@ -1368,7 +1372,7 @@ private fun MenuCard(
     subtitle: String? = null,
     icon: @Composable () -> Unit,
     circled: Boolean = false,
-    trailing: (@Composable () -> Unit)? = { Text("›", fontSize = 22.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) },
+    trailing: (@Composable () -> Unit)? = { Text("›", fontSize = 22.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.clearAndSetSemantics { }) },
     extra: (@Composable () -> Unit)? = null,
     onClick: (() -> Unit)?,
 ) {
@@ -1392,7 +1396,7 @@ private fun MenuCard(
                 Text(title, fontSize = 17.sp)
                 subtitle?.let { Text(it, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 4, overflow = TextOverflow.Ellipsis) }
             }
-            trailing?.invoke()
+            trailing?.let { CompositionLocalProvider(LocalRowTitle provides title, content = it) }
         }
         extra?.let {
             Spacer(Modifier.height(8.dp))
@@ -1568,7 +1572,12 @@ private fun AppMenu(vm: LauncherViewModel, app: AppEntry, folderId: String?, onD
             "Paramètres avancés",
             icon = glyph { drawDots(it) },
             circled = true,
-            trailing = { Text(if (advanced) "⌃" else "⌄", fontSize = 20.sp, color = MaterialTheme.colorScheme.onSurfaceVariant) },
+            trailing = {
+                Text(
+                    if (advanced) "⌃" else "⌄", fontSize = 20.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.clearAndSetSemantics { contentDescription = if (advanced) "Replier" else "Déplier" },
+                )
+            },
         ) { advanced = !advanced }
         AnimatedVisibility(visible = advanced) {
             Column {
@@ -1598,7 +1607,7 @@ private fun WidgetSheet(vm: LauncherViewModel, onDone: () -> Unit, onEditFavorit
             "Calendrier",
             "Afficher le prochain événement",
             icon = glyph { drawCalendar(it) },
-            trailing = { Switch(checked = eventOn, onCheckedChange = { if (it) onEnableEvent() else vm.updateShowEvent(false) }) },
+            trailing = { RowSwitch(checked = eventOn, onCheckedChange = { if (it) onEnableEvent() else vm.updateShowEvent(false) }) },
         ) { if (!eventOn) onEnableEvent() else vm.updateShowEvent(false) }
         MenuCard("Modifier le widget", icon = glyph { drawUpDown(it) }) { vm.startMovingWidget(); onDone() }
         if (vm.player) {
@@ -1606,7 +1615,7 @@ private fun WidgetSheet(vm: LauncherViewModel, onDone: () -> Unit, onEditFavorit
                 "Afficher le lecteur multimédia",
                 "Pendant la lecture de musique",
                 icon = glyph { drawPlay(it) },
-                trailing = { Switch(checked = vm.showMedia, onCheckedChange = { vm.updateShowMedia(it) }) },
+                trailing = { RowSwitch(checked = vm.showMedia, onCheckedChange = { vm.updateShowMedia(it) }) },
             ) { vm.updateShowMedia(!vm.showMedia) }
             if (vm.showMedia) {
                 MenuCard(
@@ -1628,7 +1637,7 @@ private fun WidgetSheet(vm: LauncherViewModel, onDone: () -> Unit, onEditFavorit
         MenuCard(
             "Afficher le pourcentage de batterie",
             icon = glyph { drawBattery(it) },
-            trailing = { Switch(checked = vm.showBattery, onCheckedChange = { vm.updateShowBattery(it) }) },
+            trailing = { RowSwitch(checked = vm.showBattery, onCheckedChange = { vm.updateShowBattery(it) }) },
         ) { vm.updateShowBattery(!vm.showBattery) }
         Spacer(Modifier.height(10.dp))
         MenuCard("Modifier les favoris", icon = glyph { drawStar(it) }, onClick = onEditFavorites)

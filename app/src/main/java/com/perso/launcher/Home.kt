@@ -21,6 +21,10 @@ import androidx.compose.ui.input.pointer.positionChangeIgnoreConsumed
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.unit.Density
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.foundation.layout.Arrangement
@@ -194,6 +198,8 @@ private const val PullResistance = 0.4f
 private const val STAR = "★"
 private const val FOLDERS = "◇"
 private const val LAUNCHER = "○"
+private const val HomeHint =
+    "Glisse sur les lettres à droite pour tes applis.\nAppui long sur l'écran pour les réglages, les favoris et tous les gestes."
 
 private sealed interface SectionRow { val key: String }
 private class AppSectionRow(val app: AppEntry) : SectionRow { override val key get() = "a:" + app.key }
@@ -301,6 +307,13 @@ private fun HomeLayers(vm: LauncherViewModel, onAppMenu: (AppEntry) -> Unit, onF
             Modifier
                 .fillMaxSize()
                 .graphicsLayer { alpha = homeAlpha.value }
+                .then(
+                    if (letter != null) Modifier else Modifier.described("Accueil").actions(
+                        "Rechercher" to { vm.openDrawer(focusSearch = true) },
+                        "Notifications" to { expandNotifications(context) },
+                        "Réglages du launcher" to onSettings,
+                    ),
+                )
                 .pointerInput(letter == null, vm.movingWidget) {
                     if (vm.movingWidget) detectTapGestures { vm.finishMovingWidget() }
                     else if (letter == null) detectTapGestures(onLongPress = { onSettings() })
@@ -393,7 +406,8 @@ private fun HomeLayers(vm: LauncherViewModel, onAppMenu: (AppEntry) -> Unit, onF
                     .shadow(6.dp, CircleShape)
                     .background(paperColor(), CircleShape)
                     .clip(CircleShape)
-                    .clickable { vm.openDrawer(focusSearch = true) },
+                    .clickable { vm.openDrawer(focusSearch = true) }
+                    .described("Rechercher"),
                 contentAlignment = Alignment.Center,
             ) { Glyph(Modifier.size(20.dp)) { drawMagnifier(it) } }
         }
@@ -421,6 +435,18 @@ private fun HomeLayers(vm: LauncherViewModel, onAppMenu: (AppEntry) -> Unit, onF
                 .height(railItem * items.size)
                 .systemGestureExclusion()
                 .onGloballyPositioned { railCoords = it }
+                .clearAndSetSemantics {
+                    contentDescription = "Barre de lettres"
+                    customActions = items.map { item ->
+                        val name = when (item) {
+                            STAR -> "Favoris"
+                            FOLDERS -> "Dossiers"
+                            LAUNCHER -> "Launcher"
+                            else -> "Applis en $item"
+                        }
+                        CustomAccessibilityAction(name) { vm.pinnedLetter = item.takeIf { it != STAR }; true }
+                    }
+                }
                 .pointerInput(items) {
                     awaitEachGesture {
                         val down = awaitFirstDown()
@@ -585,7 +611,7 @@ private fun HomeContent(vm: LauncherViewModel, onAppMenu: (AppEntry) -> Unit, on
         }
         if (vm.favoriteItems.isEmpty() && vm.shownMusicApps.isEmpty()) {
             Text(
-                "Glisse sur les lettres à droite pour tes applis.\nAppui long sur l'écran pour les réglages et les favoris.",
+                HomeHint,
                 color = LocalInk.current.copy(alpha = 0.7f),
                 fontSize = 13.sp,
                 modifier = Modifier.padding(horizontal = 28.dp),
@@ -632,10 +658,17 @@ private fun HomeContent(vm: LauncherViewModel, onAppMenu: (AppEntry) -> Unit, on
                         } else {
                             Modifier
                         }
+                        val menu = when (item) {
+                            is AppItem -> Modifier.actions(
+                                "Options" to { onAppMenu(item.app) },
+                                "Raccourcis" to { vm.openAppPopup(item.app, bounds) },
+                            )
+                            is FolderItem -> Modifier.actions("Options" to { onFolderMenu(item.folder.id) })
+                        }
                         Box(reorderableItem(reorder, item.key).then(popup)) {
                             when (item) {
-                                is AppItem -> AppRow(item.app, vm.iconStyle, big = true, onClick = { vm.launch(item.app) }, onLongClick = null, lift = lift, iconScale = icon, labelScale = label)
-                                is FolderItem -> FolderRow(vm, item.folder, big = true, onLongClick = null, lift = lift, iconScale = icon, labelScale = label)
+                                is AppItem -> AppRow(item.app, vm.iconStyle, big = true, onClick = { vm.launch(item.app) }, onLongClick = null, modifier = menu, lift = lift, iconScale = icon, labelScale = label)
+                                is FolderItem -> FolderRow(vm, item.folder, big = true, onLongClick = null, modifier = menu, lift = lift, iconScale = icon, labelScale = label)
                             }
                         }
                     }
@@ -704,7 +737,7 @@ private fun WideHomeContent(vm: LauncherViewModel, grid: LazyGridState, onAppMen
         if (vm.favoriteItems.isEmpty() && vm.shownMusicApps.isEmpty()) {
             item(key = "hint", span = full) {
                 Text(
-                    "Glisse sur les lettres à droite pour tes applis.\nAppui long sur l'écran pour les réglages et les favoris.",
+                    HomeHint,
                     color = ink.copy(alpha = 0.7f),
                     fontSize = 13.sp,
                     modifier = Modifier.padding(horizontal = 28.dp),
@@ -745,8 +778,8 @@ private fun WideHomeContent(vm: LauncherViewModel, grid: LazyGridState, onAppMen
                         },
                 ) {
                     when (item) {
-                        is AppItem -> AppRow(item.app, vm.iconStyle, big = true, onClick = { vm.launch(item.app) }, onLongClick = null, lift = lift, iconScale = vm.favoriteIconSize, labelScale = vm.favoriteLabelSize)
-                        is FolderItem -> FolderRow(vm, item.folder, big = true, onLongClick = null, lift = lift, iconScale = vm.favoriteIconSize, labelScale = vm.favoriteLabelSize)
+                        is AppItem -> AppRow(item.app, vm.iconStyle, big = true, onClick = { vm.launch(item.app) }, onLongClick = null, modifier = Modifier.actions("Options" to { onAppMenu(item.app) }), lift = lift, iconScale = vm.favoriteIconSize, labelScale = vm.favoriteLabelSize)
+                        is FolderItem -> FolderRow(vm, item.folder, big = true, onLongClick = null, modifier = Modifier.actions("Options" to { onFolderMenu(item.folder.id) }), lift = lift, iconScale = vm.favoriteIconSize, labelScale = vm.favoriteLabelSize)
                     }
                 }
             }
@@ -1114,7 +1147,7 @@ private fun MoveBar(vm: LauncherViewModel, modifier: Modifier) {
                 contentAlignment = Alignment.Center,
             ) { Glyph(Modifier.size(18.dp)) { drawUpDown(it) } }
             Box(
-                Modifier.size(40.dp).shadow(4.dp, CircleShape).background(paperColor(), CircleShape).clickable { vm.finishMovingWidget() },
+                Modifier.size(40.dp).shadow(4.dp, CircleShape).background(paperColor(), CircleShape).clickable { vm.finishMovingWidget() }.described("Terminer"),
                 contentAlignment = Alignment.Center,
             ) { Glyph(Modifier.size(18.dp)) { drawCheck(it) } }
         }
@@ -1497,18 +1530,19 @@ private fun AlbumArt(media: MediaInfo, modifier: Modifier) {
 private fun MediaControls(vm: LauncherViewModel, media: MediaInfo, play: Dp, skip: Dp, gap: Dp, glyph: Dp) {
     val ink = LocalInk.current
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(gap)) {
-        MediaButton(Modifier.size(skip), glyph, vm::mediaPrevious) { drawSkip(it, forward = false) }
+        MediaButton("Morceau précédent", Modifier.size(skip), glyph, vm::mediaPrevious) { drawSkip(it, forward = false) }
         Box(
             Modifier
                 .size(play)
                 .border(1.5.dp, ink, CircleShape)
                 .clip(CircleShape)
-                .clickable { vm.mediaPlayPause() },
+                .clickable { vm.mediaPlayPause() }
+                .described(if (media.playing) "Pause" else "Lecture"),
             contentAlignment = Alignment.Center,
         ) {
             Glyph(Modifier.size(play * 0.38f)) { if (media.playing) drawPause(it) else drawPlay(it) }
         }
-        MediaButton(Modifier.size(skip), glyph, vm::mediaNext) { drawSkip(it, forward = true) }
+        MediaButton("Morceau suivant", Modifier.size(skip), glyph, vm::mediaNext) { drawSkip(it, forward = true) }
     }
 }
 
@@ -1545,8 +1579,8 @@ private fun SwipeToDismiss(onDismiss: () -> Unit, content: @Composable () -> Uni
 }
 
 @Composable
-private fun MediaButton(modifier: Modifier, glyph: Dp, onClick: () -> Unit, draw: DrawScope.(Color) -> Unit) {
-    Box(modifier.clip(CircleShape).clickable(onClick = onClick), contentAlignment = Alignment.Center) {
+private fun MediaButton(label: String, modifier: Modifier, glyph: Dp, onClick: () -> Unit, draw: DrawScope.(Color) -> Unit) {
+    Box(modifier.clip(CircleShape).clickable(onClick = onClick).described(label), contentAlignment = Alignment.Center) {
         Glyph(Modifier.size(glyph), draw)
     }
 }

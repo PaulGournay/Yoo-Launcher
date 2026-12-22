@@ -77,7 +77,7 @@
 ### 🎵 La musique
 Le lecteur et le fond animé sont réservés à la version complète.
 - **Lecteur** qui apparaît dès que ça joue (à côté ou sous l'horloge), avec la pochette, et qui s'efface d'un glissement
-- **Fond animé** aux couleurs de la pochette pendant l'écoute
+- **Fond animé** aux couleurs de la pochette pendant l'écoute, au choix : Nuage ou Pochette animée
 - Tes **applis de musique en haut** dès que tu branches un casque
 
 ### 🔎 Applis & recherche
@@ -102,7 +102,8 @@ Le lecteur et le fond animé sont réservés à la version complète.
 - Les applis que tu veux éviter le soir disparaissent jusqu'au matin
 
 ### ⚙️ Le reste
-- **Réglages rangés en 7 rubriques** : Accueil, Favoris, Musique, Applis & recherche, Thèmes, Mode dodo, Système
+- **Réglages illustrés, rangés en 8 rubriques** : Accueil, Favoris, Musique, Applis & recherche, Thèmes, Mode dodo, Gestes, Système. Un mini accueil montre l'effet de chaque réglage en direct
+- **Guide des gestes** animé, et descriptions pour TalkBack
 - **Sauvegarde et restauration** dans un simple fichier (dossier Téléchargements), pour changer de téléphone en deux secondes
 - **Mise à jour depuis l'appli**, seulement quand tu le demandes
 
