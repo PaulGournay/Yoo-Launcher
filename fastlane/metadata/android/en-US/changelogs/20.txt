@@ -1,0 +1,7 @@
+- Illustrated settings: a mini home screen shows each setting live
+- Tiles to pick the clock, the icons and the player position
+- New Gestures page with animated demos
+- Back button, and a confirmation before deleting a theme
+- TalkBack descriptions
+- Clearer names and icons, settings bugs fixed
+- The garden freezes after 10 s without a touch, to save battery

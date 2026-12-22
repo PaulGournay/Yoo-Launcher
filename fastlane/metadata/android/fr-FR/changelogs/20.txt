@@ -1,0 +1,7 @@
+- Réglages illustrés : un mini accueil montre chaque réglage en direct
+- Vignettes pour choisir l'horloge, les icônes et la place du lecteur
+- Nouvelle page Gestes, avec des démonstrations animées
+- Bouton retour et confirmation avant de supprimer un thème
+- Descriptions pour TalkBack
+- Noms et icônes plus clairs, bugs corrigés dans les réglages
+- Le jardin se fige après 10 s sans toucher, pour économiser la batterie
