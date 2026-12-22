@@ -1,0 +1,2 @@
+- Lecteur à droite de l'horloge refait : tout est aligné, la pochette garde sa taille et rien ne se chevauche
+- Plus de lecteur vide quand une appli de musique vient de s'ouvrir

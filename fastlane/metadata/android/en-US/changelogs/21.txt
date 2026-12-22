@@ -1,0 +1,2 @@
+- Player beside the clock redone: everything is aligned, the cover keeps its size and nothing overlaps
+- No more empty player when a music app has just been opened
