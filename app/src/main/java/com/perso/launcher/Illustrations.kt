@@ -308,8 +308,8 @@ private fun DrawScope.drawPlacement(placement: MediaPlacement, ink: Color) {
             block(ink, 0.16f, 0.62f, 0.68f, 0.22f)
         }
         MediaPlacement.BESIDE -> {
-            block(soft, 0.12f, 0.32f, 0.38f, 0.2f)
-            block(soft, 0.19f, 0.6f, 0.24f, 0.07f)
+            block(soft, 0.14f, 0.32f, 0.38f, 0.2f)
+            block(soft, 0.14f, 0.6f, 0.24f, 0.07f)
             block(ink, 0.6f, 0.2f, 0.28f, 0.6f)
         }
     }

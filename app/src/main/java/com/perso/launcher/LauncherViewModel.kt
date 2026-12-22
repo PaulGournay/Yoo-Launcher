@@ -391,7 +391,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
      */
     private inner class SessionCallback : MediaController.Callback() {
         var lastState = -1
-        override fun onMetadataChanged(metadata: MediaMetadata?) = updateMedia()
+        override fun onMetadataChanged(metadata: MediaMetadata?) = if (controller == null) pickController(watched) else updateMedia()
         override fun onPlaybackStateChanged(state: PlaybackState?) {
             val code = state?.state ?: PlaybackState.STATE_NONE
             if (code == lastState) return
@@ -1102,9 +1102,6 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun pickController(sessions: List<MediaController>) {
-        val chosen = sessions.firstOrNull { it.playbackState?.state == PlaybackState.STATE_PLAYING }
-            ?: sessions.firstOrNull { it.metadata != null }
-        val switched = chosen?.sessionToken != controller?.sessionToken
         // On ne réinscrit les écouteurs que si la liste des sessions a changé.
         if (sessions.map { it.sessionToken } != watched.map { it.sessionToken }) {
             callbacks.forEach { (c, cb) -> c.unregisterCallback(cb) }
@@ -1113,6 +1110,10 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
             }
             watched = sessions
         }
+        // Choix après l'inscription : un titre publié entre les deux serait sinon perdu, et le lecteur ne s'afficherait pas.
+        val chosen = sessions.firstOrNull { it.playbackState?.state == PlaybackState.STATE_PLAYING }
+            ?: sessions.firstOrNull { it.metadata != null }
+        val switched = chosen?.sessionToken != controller?.sessionToken
         controller = chosen
         updateMedia(switched)
     }
@@ -1134,7 +1135,9 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
                 artKey = key
                 artCache = raw?.let { it.scale(256, 256 * it.height / it.width.coerceAtLeast(1)).asImageBitmap() }
             }
-            MediaInfo(title = title, artist = artist, art = artCache, playing = c.playbackState?.state == PlaybackState.STATE_PLAYING)
+            // Une appli qui vient de s'ouvrir annonce parfois une session sans titre ni pochette : rien à afficher.
+            if (title.isBlank() && artCache == null) null
+            else MediaInfo(title = title, artist = artist, art = artCache, playing = c.playbackState?.state == PlaybackState.STATE_PLAYING)
         }
         if (media?.playing == true && (!wasPlaying || switched)) mediaDismissed = false
     }
