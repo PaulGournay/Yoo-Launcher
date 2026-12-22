@@ -289,6 +289,7 @@ private fun LauncherContent(vm: LauncherViewModel) {
                 settingsOpen = false
                 backupOpen = false
                 widgetMenuOpen = false
+                vm.creatingFolder = null
             }
             LaunchedEffect(lightBars) {
                 WindowCompat.getInsetsController((view.context as Activity).window, view).run {
@@ -372,7 +373,7 @@ private fun LauncherContent(vm: LauncherViewModel) {
                     PickerScreen(
                         title = "Applis de musique",
                         onTitleClick = null,
-                        selectedTitle = "Sur l'accueil quand un casque ou des enceintes sont connectés",
+                        selectedTitle = "Sur l'accueil quand un casque ou une enceinte est connecté",
                         selected = vm.musicApps.map { vm.appPick(it) },
                         onReorder = vm::reorderMusic,
                         onToggle = vm::toggleMusic,
@@ -403,9 +404,9 @@ private fun LauncherContent(vm: LauncherViewModel) {
 
                 AnimatedVisibility(visible = vm.editingSleepApps, enter = fadeIn(), exit = fadeOut()) {
                     PickerScreen(
-                        title = "Applis à cacher",
+                        title = "Applis masquées la nuit",
                         onTitleClick = null,
-                        selectedTitle = "Cachées pendant le mode dodo",
+                        selectedTitle = "Masquées pendant le mode dodo",
                         selected = vm.sleepApps.mapNotNull { key -> vm.drawerApps.firstOrNull { it.key == key } }.map { vm.appPick(it) },
                         onReorder = vm::reorderSleepApps,
                         onToggle = vm::toggleSleepApp,
@@ -466,6 +467,15 @@ private fun LauncherContent(vm: LauncherViewModel) {
                     initial = vm.folder(id).name,
                     onConfirm = { vm.renameFolder(id, it) },
                     onDone = { renamingFolder = null },
+                )
+            }
+
+            vm.creatingFolder?.let { apps ->
+                TextDialog(
+                    title = "Nom du dossier",
+                    initial = "Dossier",
+                    onConfirm = { vm.editingFolder = vm.createFolder(it, apps) },
+                    onDone = { vm.creatingFolder = null },
                 )
             }
 
@@ -1242,7 +1252,7 @@ private fun FavoritesEditor(vm: LauncherViewModel) {
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Checkbox(checked = false, onCheckedChange = { vm.toggleFavorite(folder.id) })
-                Glyph(Modifier.size(28.dp)) { drawFolder(it) }
+                FolderIcon(vm, folder, 28.dp)
                 Text(folder.name, color = ink, fontSize = 17.sp, fontWeight = FontWeight.Light, modifier = Modifier.padding(start = 16.dp))
             }
         }
@@ -1251,7 +1261,7 @@ private fun FavoritesEditor(vm: LauncherViewModel) {
                 Modifier
                     .fillMaxWidth()
                     .height(56.dp)
-                    .clickable { vm.editingFolder = vm.createFolder() }
+                    .clickable { vm.creatingFolder = emptyList() }
                     .padding(start = 26.dp, end = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -1290,8 +1300,8 @@ private fun FolderMenu(vm: LauncherViewModel, id: String, onDone: () -> Unit, on
             vm.openFolder = null; vm.pickingIconFor = id; onDone()
         }
         MenuCard(
-            "Afficher dans la liste des applis",
-            icon = glyph { drawEyeOff(it) },
+            "Trouver dans la recherche",
+            icon = glyph { drawMagnifier(it) },
             circled = true,
             trailing = { Switch(checked = folder.inList, onCheckedChange = { vm.setFolderInList(id, it) }) },
         ) { vm.setFolderInList(id, !folder.inList) }
@@ -1308,7 +1318,6 @@ private fun FolderMenu(vm: LauncherViewModel, id: String, onDone: () -> Unit, on
 @Composable
 private fun CategorySheet(vm: LauncherViewModel, app: AppEntry, onDone: () -> Unit) {
     val isMusic = app.key in vm.musicKeys
-    val isHidden = app.key in vm.hidden
     Column(Modifier.verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, bottom = 24.dp)) {
         Text("Ajouter à une catégorie", fontSize = 22.sp, fontWeight = FontWeight.Light, modifier = Modifier.padding(start = 8.dp, bottom = 12.dp))
         MenuCard(
@@ -1321,14 +1330,6 @@ private fun CategorySheet(vm: LauncherViewModel, app: AppEntry, onDone: () -> Un
             vm.editingMusic = true
             onDone()
         }
-        MenuCard(
-            "Applications masquées",
-            if (isHidden) "Déjà masquée · touche pour l'afficher à nouveau" else "Range ta liste d'applis pour retrouver plus vite les autres",
-            icon = glyph { drawEyeOff(it) },
-        ) {
-            vm.setHidden(app, !isHidden)
-            onDone()
-        }
         vm.folders.forEach { folder ->
             val apps = vm.folderApps(folder)
             val preview = apps.take(3).joinToString(", ") { it.label } + if (apps.size > 3) " +${apps.size - 3}" else ""
@@ -1338,8 +1339,8 @@ private fun CategorySheet(vm: LauncherViewModel, app: AppEntry, onDone: () -> Un
                 onDone()
             }
         }
-        MenuCard("Créer un dossier pop-up", icon = glyph { drawFolder(it) }) {
-            vm.editingFolder = vm.createFolder(listOf(app.key))
+        MenuCard("Créer un dossier", icon = glyph { drawFolder(it) }) {
+            vm.creatingFolder = listOf(app.key)
             onDone()
         }
     }
@@ -1455,7 +1456,7 @@ private fun BackupSheet(vm: LauncherViewModel, onDone: () -> Unit) {
         )
         MenuCard(
             "Conserve ta configuration",
-            "Favoris, dossiers, noms, applis masquées, pack d'icônes et réglages.",
+            "Favoris, dossiers, noms, applis masquées, thèmes, pack d'icônes et réglages.",
             icon = glyph { drawGear(it) },
             circled = true,
             trailing = null,
@@ -1463,7 +1464,7 @@ private fun BackupSheet(vm: LauncherViewModel, onDone: () -> Unit) {
         )
         MenuCard(
             "Non inclus",
-            "Le fond d'écran et les autorisations (agenda, musique en cours).",
+            "Le fond d'écran et les autorisations (calendrier, contacts, notifications, données d'utilisation).",
             icon = glyph { drawCross(it) },
             circled = true,
             trailing = null,
@@ -1476,7 +1477,7 @@ private fun BackupSheet(vm: LauncherViewModel, onDone: () -> Unit) {
             modifier = Modifier.padding(start = 8.dp, top = 16.dp, bottom = 6.dp),
         )
         MenuCard("Effectuer une sauvegarde", icon = glyph { drawFile(it) }, circled = true) { created = vm.createBackup() }
-        MenuCard("Restaurer une sauvegarde", icon = glyph { drawReset(it) }, circled = true) { picker.launch(arrayOf("*/*")) }
+        MenuCard("Restaurer une sauvegarde", icon = glyph { drawUpload(it) }, circled = true) { picker.launch(arrayOf("*/*")) }
     }
 
     if (invalid) {
@@ -1560,7 +1561,7 @@ private fun AppMenu(vm: LauncherViewModel, app: AppEntry, folderId: String?, onD
         }
         MenuCard("Informations sur l'appli", icon = glyph { drawInfo(it) }, circled = true, trailing = null) { vm.openAppInfo(app); onDone() }
         MenuCard("Temps d'utilisation", icon = glyph { drawHourglass(it) }, circled = true, trailing = null) { vm.openUsage(app); onDone() }
-        MenuCard("Ajouter à une catégorie", icon = glyph { drawShapes(it) }, circled = true, trailing = null, onClick = onCategory)
+        MenuCard("Ajouter à une catégorie", "Applis de musique ou dossier", icon = glyph { drawTag(it) }, circled = true, trailing = null, onClick = onCategory)
         MenuCard("Désinstaller", icon = glyph { drawTrash(it) }, circled = true, trailing = null) { vm.uninstall(app); onDone() }
         Spacer(Modifier.height(10.dp))
         MenuCard(
@@ -1572,7 +1573,7 @@ private fun AppMenu(vm: LauncherViewModel, app: AppEntry, folderId: String?, onD
         AnimatedVisibility(visible = advanced) {
             Column {
                 MenuCard("Renommer", icon = glyph { drawPencil(it) }, circled = true, trailing = null, onClick = onRename)
-                MenuCard(if (isHidden) "Ne plus masquer" else "Masquer des lettres", icon = glyph { drawEyeOff(it) }, circled = true, trailing = null) {
+                MenuCard(if (isHidden) "Ne plus masquer" else "Masquer l'appli", if (isHidden) null else "Elle reste trouvable par la recherche", icon = glyph { drawEyeOff(it) }, circled = true, trailing = null) {
                     vm.setHidden(app, !isHidden); onDone()
                 }
             }
@@ -1611,7 +1612,7 @@ private fun WidgetSheet(vm: LauncherViewModel, onDone: () -> Unit, onEditFavorit
                 MenuCard(
                     "Place du lecteur",
                     "Par rapport à l'horloge",
-                    icon = glyph { drawShapes(it) },
+                    icon = glyph { drawLayout(it) },
                     trailing = null,
                     extra = {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1649,7 +1650,10 @@ private fun RenameDialog(vm: LauncherViewModel, app: AppEntry, onDone: () -> Uni
             OutlinedTextField(value = text, onValueChange = { text = it }, singleLine = true, placeholder = { Text(vm.originalLabel(app)) })
         },
         confirmButton = { TextButton(onClick = { vm.rename(app, text); onDone() }) { Text("OK") } },
-        dismissButton = { TextButton(onClick = { vm.rename(app, ""); onDone() }) { Text("Nom d'origine") } },
+        dismissButton = {
+            if (app.label != vm.originalLabel(app)) TextButton(onClick = { vm.rename(app, ""); onDone() }) { Text("Nom d'origine") }
+            TextButton(onClick = onDone) { Text("Annuler") }
+        },
     )
 }
 

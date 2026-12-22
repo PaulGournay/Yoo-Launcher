@@ -29,7 +29,7 @@ fun UpdateRow(vm: LauncherViewModel) {
     SettingRow(
         "Chercher une mise à jour",
         subtitle,
-        icon = { drawReset(it) },
+        icon = { drawDownload(it) },
         trailing = when (state) {
             is UpdateState.Available -> ({ TextButton(onClick = { Updater.install(context, vm.viewModelScope, state.version, state.apkUrl) }) { Text("Installer") } })
             is UpdateState.NeedsPermission -> ({ TextButton(onClick = { Updater.install(context, vm.viewModelScope, state.version, state.apkUrl) }) { Text("Installer") } })

@@ -737,8 +737,11 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         prefs.folders = folders
     }
 
-    fun createFolder(apps: List<String> = emptyList()): String {
-        val folder = Folder(FOLDER_PREFIX + UUID.randomUUID(), "Dossier", apps, false)
+    /** Applis du dossier en cours de création, tant que son nom n'est pas validé ; null sinon. */
+    var creatingFolder by mutableStateOf<List<String>?>(null)
+
+    fun createFolder(name: String, apps: List<String>): String {
+        val folder = Folder(FOLDER_PREFIX + UUID.randomUUID(), cleanFolderName(name).ifEmpty { "Dossier" }, apps, false)
         folders = folders + folder
         prefs.folders = folders
         toggleFavorite(folder.id)
@@ -746,9 +749,11 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun renameFolder(id: String, name: String) {
-        val clean = name.replace(Regex("[\\t\\n]"), " ").trim()
+        val clean = cleanFolderName(name)
         if (clean.isNotEmpty()) updateFolder(id) { it.copy(name = clean) }
     }
+
+    private fun cleanFolderName(name: String) = name.replace(Regex("[\\t\\n]"), " ").trim()
 
     fun deleteFolder(id: String) {
         if (openFolder?.id == id) openFolder = null

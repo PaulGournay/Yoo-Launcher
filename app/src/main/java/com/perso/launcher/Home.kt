@@ -1649,7 +1649,7 @@ fun DrawScope.drawMagnifier(color: Color) {
     drawLine(color, Offset(c.x + r * 0.7f, c.y + r * 0.7f), Offset(size.width * 0.95f, size.height * 0.95f), stroke)
 }
 
-private fun DrawScope.drawBolt(color: Color) {
+fun DrawScope.drawBolt(color: Color) {
     val w = size.width
     val h = size.height
     val path = Path().apply {
