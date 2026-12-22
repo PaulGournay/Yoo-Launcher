@@ -1,0 +1,1 @@
+New animated background while music plays, as an alternative to the cloud: the colours of the album art flow and blend together (Settings › Music).

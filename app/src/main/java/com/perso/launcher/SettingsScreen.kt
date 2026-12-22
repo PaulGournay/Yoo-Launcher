@@ -496,9 +496,16 @@ private fun MusicPage(vm: LauncherViewModel, onClose: () -> Unit) {
         }
         SettingRow(
             "Fond animé pendant la musique",
-            "Nuage aux couleurs de la pochette",
+            if (vm.musicCloud) vm.musicBackground.hint else "Aux couleurs de la pochette",
             icon = { drawHeadphones(it) },
             trailing = { Switch(checked = vm.musicCloud, onCheckedChange = { vm.updateMusicCloud(it) }) },
+            below = if (!vm.musicCloud) null else ({
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    MusicBackground.entries.forEach { b ->
+                        FilterChip(selected = vm.musicBackground == b, onClick = { vm.updateMusicBackground(b) }, label = { Text(b.label) })
+                    }
+                }
+            }),
         ) { vm.updateMusicCloud(!vm.musicCloud) }
     }
     SettingRow("Applis de musique", "Sur l'accueil quand un casque est branché", icon = { drawHeadphones(it) }) {

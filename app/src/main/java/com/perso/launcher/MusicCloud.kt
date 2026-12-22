@@ -1,5 +1,6 @@
 package com.perso.launcher
 
+import android.graphics.Bitmap
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.animation.Crossfade
@@ -20,6 +21,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
@@ -60,7 +62,7 @@ private val BREATH = floatArrayOf(6f, 8f, 10f, 12f, 8f)
 private const val CLOUD_LOOP_S = 120
 private const val TWO_PI = (2 * PI).toFloat()
 
-private val CloudFallback = listOf(Color(0xFF2B3A55), Color(0xFF4F6D7A), Color(0xFF3A2B55))
+internal val CloudFallback = listOf(Color(0xFF2B3A55), Color(0xFF4F6D7A), Color(0xFF3A2B55))
 private val VARIED_HUE = floatArrayOf(0f, 14f, -14f, 26f, -24f)
 private val VARIED_VALUE = floatArrayOf(1f, 1.2f, 0.75f, 0.9f, 1.1f)
 
@@ -74,27 +76,24 @@ fun rememberArtworkPalette(art: ImageBitmap?): State<Palette?> = produceState<Pa
 private const val SOFT_ART_PX = 40
 private const val SOFT_ART_RADIUS = 3
 
-
-private fun softArt(art: ImageBitmap): ImageBitmap? {
-    var src = art.asAndroidBitmap()
-    if (src.config == android.graphics.Bitmap.Config.HARDWARE) src = src.copy(android.graphics.Bitmap.Config.ARGB_8888, false) ?: return null
+internal fun softArt(art: Bitmap, n: Int, radius: Int): ImageBitmap {
+    var src = art
+    if (src.config == Bitmap.Config.HARDWARE) src = src.copy(Bitmap.Config.ARGB_8888, false)
     // Carré central, comme ContentScale.Crop sur le fond carré : pas de pochette écrasée.
     val m = minOf(src.width, src.height)
-    val square = android.graphics.Bitmap.createBitmap(src, (src.width - m) / 2, (src.height - m) / 2, m, m)
-    val n = SOFT_ART_PX
-    val small = android.graphics.Bitmap.createScaledBitmap(square, n, n, true)
+    val square = Bitmap.createBitmap(src, (src.width - m) / 2, (src.height - m) / 2, m, m)
+    val small = Bitmap.createScaledBitmap(square, n, n, true)
     val px = IntArray(n * n).also { small.getPixels(it, 0, n, 0, 0, n, n) }
     val tmp = IntArray(n * n)
     // Trois passes de flou boîte ≈ flou gaussien ; bords étendus (comme BlurredEdgeTreatment.Rectangle).
     repeat(3) {
-        boxBlur(px, tmp, n, horizontal = true)
-        boxBlur(tmp, px, n, horizontal = false)
+        boxBlur(px, tmp, n, radius, horizontal = true)
+        boxBlur(tmp, px, n, radius, horizontal = false)
     }
-    return android.graphics.Bitmap.createBitmap(px, n, n, android.graphics.Bitmap.Config.ARGB_8888).asImageBitmap()
+    return Bitmap.createBitmap(px, n, n, Bitmap.Config.ARGB_8888).asImageBitmap()
 }
 
-private fun boxBlur(src: IntArray, dst: IntArray, n: Int, horizontal: Boolean) {
-    val r = SOFT_ART_RADIUS
+private fun boxBlur(src: IntArray, dst: IntArray, n: Int, r: Int, horizontal: Boolean) {
     val count = 2 * r + 1
     for (line in 0 until n) for (i in 0 until n) {
         var a = 0; var red = 0; var g = 0; var b = 0
@@ -180,22 +179,10 @@ fun MusicCloud(art: ImageBitmap?, palette: Palette?, running: Boolean, dark: Boo
     var s by remember { mutableFloatStateOf(0f) }
     // Calculée hors du Crossfade : l'ancienne pochette reste affichée tant que la nouvelle n'est pas prête.
     val soft by produceState<ImageBitmap?>(null, art) {
-        value = art?.let { withContext(Dispatchers.Default) { softArt(it) } }
+        value = art?.let { withContext(Dispatchers.Default) { softArt(it.asAndroidBitmap(), SOFT_ART_PX, SOFT_ART_RADIUS) } }
     }
-    LaunchedEffect(running) {
-        if (!running) return@LaunchedEffect
-        var last = withFrameNanos { it }
-        while (true) {
-            withFrameNanos { t ->
-                val dt = ((t - last) / 1e9f).coerceAtMost(0.1f)
-                last = t
-                s = (s + dt) % CLOUD_LOOP_S
-            }
-            // ~30 images/s : le nuage bouge lentement (6°/s), inutile de le redessiner à chaque vsync (60-120 Hz).
-            delay(CLOUD_FRAME_MS)
-        }
-    }
-    BoxWithConstraints(modifier.fillMaxSize().background(if (dark) Color(0xFF111116) else Color(0xFFF2F2F6)), contentAlignment = Alignment.Center) {
+    CloudClock(running) { dt -> s = (s + dt) % CLOUD_LOOP_S }
+    BoxWithConstraints(modifier.fillMaxSize().background(cloudBase(dark)), contentAlignment = Alignment.Center) {
         // Carré plus grand que la diagonale de l'écran : en tournant, il couvre toujours tout.
         val side = sqrt(maxWidth.value * maxWidth.value + maxHeight.value * maxHeight.value).dp * 1.15f
         soft?.let { blurred ->
@@ -232,11 +219,37 @@ fun MusicCloud(art: ImageBitmap?, palette: Palette?, running: Boolean, dark: Boo
                 drawCircle(blob.brush, radius = radius, center = Offset(cx, cy), alpha = minOf(1f, 0.75f + 0.25f * breath), blendMode = if (dark) BlendMode.Screen else BlendMode.SrcOver)
             }
         }
-        val veil = if (dark) {
-            Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.12f), 0.55f to Color.Black.copy(alpha = 0.32f), 1f to Color.Black.copy(alpha = 0.55f))
-        } else {
-            Brush.verticalGradient(0f to Color.White.copy(alpha = 0.18f), 0.55f to Color.White.copy(alpha = 0.28f), 1f to Color.White.copy(alpha = 0.45f))
-        }
-        Box(Modifier.fillMaxSize().drawBehind { drawRect(veil) })
+        Box(Modifier.fillMaxSize().cloudVeil(dark))
     }
+}
+
+/** Appelle [onFrame] avec le temps écoulé en secondes, tant que [running] est vrai. */
+@Composable
+internal fun CloudClock(running: Boolean, onFrame: (Float) -> Unit) {
+    val frame by rememberUpdatedState(onFrame)
+    LaunchedEffect(running) {
+        if (!running) return@LaunchedEffect
+        var last = withFrameNanos { it }
+        while (true) {
+            withFrameNanos { t ->
+                val dt = ((t - last) / 1e9f).coerceAtMost(0.1f)
+                last = t
+                frame(dt)
+            }
+            // ~30 images/s : le nuage bouge lentement (6°/s), inutile de le redessiner à chaque vsync (60-120 Hz).
+            delay(CLOUD_FRAME_MS)
+        }
+    }
+}
+
+internal fun cloudBase(dark: Boolean) = if (dark) Color(0xFF111116) else Color(0xFFF2F2F6)
+
+/** Voile qui garde les textes de l'accueil lisibles. */
+internal fun Modifier.cloudVeil(dark: Boolean): Modifier {
+    val veil = if (dark) {
+        Brush.verticalGradient(0f to Color.Black.copy(alpha = 0.12f), 0.55f to Color.Black.copy(alpha = 0.32f), 1f to Color.Black.copy(alpha = 0.55f))
+    } else {
+        Brush.verticalGradient(0f to Color.White.copy(alpha = 0.18f), 0.55f to Color.White.copy(alpha = 0.28f), 1f to Color.White.copy(alpha = 0.45f))
+    }
+    return drawBehind { drawRect(veil) }
 }

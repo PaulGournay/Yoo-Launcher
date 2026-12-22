@@ -158,6 +158,10 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("musicCloud", true)
         set(v) = sp.edit { putBoolean("musicCloud", v) }
 
+    var musicBackground: MusicBackground
+        get() = MusicBackground.valueOf(sp.getString("musicBackground", MusicBackground.CLOUD.name)!!)
+        set(v) = sp.edit { putString("musicBackground", v.name) }
+
     var appPopup: Boolean
         get() = sp.getBoolean("appPopup", true)
         set(v) = sp.edit { putBoolean("appPopup", v) }
@@ -389,5 +393,10 @@ val ReadyThemes = listOf(
     Theme("Jardin nuit", Wallpaper.NOIR, ClockStyle.BUTLER, ListFont.BUTLER, IconStyle.MONO, false, 0xFFFFFFFF.toInt(), garden = BouquetStyle.NUIT),
     Theme("Jardin jour", Wallpaper.BLANC, ClockStyle.BUTLER, ListFont.BUTLER, IconStyle.MONO, false, 0xFF1A1A1A.toInt(), garden = BouquetStyle.JOUR),
 )
+
+enum class MusicBackground(val label: String, val hint: String) {
+    CLOUD("Nuage", "Nuage aux couleurs de la pochette"),
+    FLOWING("Pochette animée", "Les couleurs de la pochette coulent et se mélangent, comme dans Tashu Player"),
+}
 
 enum class MediaPlacement(val label: String) { BELOW("En dessous"), BESIDE("À droite") }

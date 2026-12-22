@@ -242,6 +242,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     var bouquet by mutableStateOf(prefs.bouquet); private set
     var themeHistory by mutableStateOf(prefs.themeHistory); private set
     var musicCloud by mutableStateOf(prefs.musicCloud); private set
+    var musicBackground by mutableStateOf(prefs.musicBackground); private set
     var popupOnSwipe by mutableStateOf(prefs.appPopup); private set
     var smartCalc by mutableStateOf(prefs.smartCalc); private set
     var smartContacts by mutableStateOf(prefs.smartContacts); private set
@@ -606,6 +607,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         bouquet = prefs.bouquet
         themeHistory = prefs.themeHistory
         musicCloud = prefs.musicCloud
+        musicBackground = prefs.musicBackground
         popupOnSwipe = prefs.appPopup
         smartCalc = prefs.smartCalc
         smartContacts = prefs.smartContacts
@@ -1144,6 +1146,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     fun mediaPrevious() = controller!!.transportControls.skipToPrevious()
 
     fun updateMusicCloud(v: Boolean) { musicCloud = v; prefs.musicCloud = v }
+    fun updateMusicBackground(v: MusicBackground) { musicBackground = v; prefs.musicBackground = v }
     fun updatePopupOnSwipe(v: Boolean) { popupOnSwipe = v; prefs.appPopup = v }
     fun updateSmartCalc(v: Boolean) { smartCalc = v; prefs.smartCalc = v }
     fun updateSmartContacts(v: Boolean) { smartContacts = v; prefs.smartContacts = v }

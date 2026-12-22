@@ -218,7 +218,9 @@ fun Home(vm: LauncherViewModel, covered: Boolean, onAppMenu: (AppEntry) -> Unit,
         else -> themeInk
     }
     val ink by animateColorAsState(homeInk, tween(600), label = "homeInk")
-    val clockInk by animateColorAsState(if (cloud) clockColorOf(palette, dark) else homeInk, tween(600), label = "clockInk")
+    // Sur la pochette animée, une horloge de la même couleur se confondrait avec le fond.
+    val tintedClock = cloud && vm.musicBackground == MusicBackground.CLOUD
+    val clockInk by animateColorAsState(if (tintedClock) clockColorOf(palette, dark) else homeInk, tween(600), label = "clockInk")
 
     LaunchedEffect(Unit) {
         while (true) {
@@ -235,7 +237,11 @@ fun Home(vm: LauncherViewModel, covered: Boolean, onAppMenu: (AppEntry) -> Unit,
                 Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.65f)))
             }
             AnimatedVisibility(cloud, enter = fadeIn(tween(600)), exit = fadeOut(tween(600))) {
-                MusicCloud(cloudArt, palette, running = cloud && !covered && !vm.touching && resumed.isAtLeast(Lifecycle.State.RESUMED), dark = dark)
+                val running = cloud && !covered && !vm.touching && resumed.isAtLeast(Lifecycle.State.RESUMED)
+                when (vm.musicBackground) {
+                    MusicBackground.CLOUD -> MusicCloud(cloudArt, palette, running, dark)
+                    MusicBackground.FLOWING -> FlowingArtwork(cloudArt, running, dark)
+                }
             }
             HomeLayers(vm, onAppMenu, onFolderMenu, onSettings, onWidgetMenu)
         }
