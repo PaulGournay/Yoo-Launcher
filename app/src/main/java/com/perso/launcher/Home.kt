@@ -184,6 +184,7 @@ private val ListTop = 268.dp
 private val RailWideGap = 8.dp
 private val WideListTop = 16.dp
 private val WideListWidth = 560.dp
+private val SectionHeaderHeight = 40.dp
 private val WideWidgetWidth = 560.dp
 private val SideInsets @Composable get() = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)
 private val BarInsets @Composable get() = WindowInsets.systemBars.union(WindowInsets.displayCutout)
@@ -289,6 +290,8 @@ private fun HomeLayers(vm: LauncherViewModel, onAppMenu: (AppEntry) -> Unit, onF
     val letter = if (scrubbing) scrubKey else vm.pinnedLetter
     val railItem = if (wide) with(density) { ((rootHeight - barsHeight).toDp() - RailWideGap * 2) / items.size }.coerceAtLeast(0.dp) else RailItemHeight
     val itemH = with(density) { railItem.toPx() }
+    // Le geste de la barre survit à une rotation : il doit lire la hauteur de lettre affichée, pas celle de son lancement.
+    val currentItemH by rememberUpdatedState(itemH)
     val glyphScale = min(1f, railItem / RailItemHeight)
 
     BackHandler(enabled = vm.pinnedLetter != null) { vm.pinnedLetter = null }
@@ -312,7 +315,7 @@ private fun HomeLayers(vm: LauncherViewModel, onAppMenu: (AppEntry) -> Unit, onF
                     if (vm.movingWidget) detectTapGestures { vm.finishMovingWidget() }
                     else if (letter == null) detectTapGestures(onLongPress = { onSettings() })
                 }
-                .pointerInput(vm.movingWidget) {
+                .pointerInput(vm.movingWidget, wide) {
                     if (vm.movingWidget) return@pointerInput
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
@@ -453,7 +456,7 @@ private fun HomeLayers(vm: LauncherViewModel, onAppMenu: (AppEntry) -> Unit, onF
                         fun update(p: Offset) {
                             fingerX = p.x
                             fingerY = p.y
-                            val item = items[(p.y / itemH).toInt().coerceIn(0, items.lastIndex)]
+                            val item = items[(p.y / currentItemH).toInt().coerceIn(0, items.lastIndex)]
                             if (item != current) {
                                 current = item
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -461,18 +464,21 @@ private fun HomeLayers(vm: LauncherViewModel, onAppMenu: (AppEntry) -> Unit, onF
                             }
                         }
 
-                        update(down.position)
-                        while (true) {
-                            val change = awaitPointerEvent().changes.first()
-                            if (!change.pressed) break
-                            update(change.position)
-                            change.consume()
+                        try {
+                            update(down.position)
+                            while (true) {
+                                // Seul le doigt qui a commencé compte : la main qui tient la tablette peut aussi toucher la barre.
+                                val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                                if (!change.pressed) break
+                                update(change.position)
+                                change.consume()
+                            }
+                            vm.pinnedLetter = current.takeIf { it != STAR }
+                        } finally {
+                            scrubbing = false
+                            scope.launch { bubbleAlpha.snapTo(0f) }
+                            scope.launch { wave.animateTo(0f, tween(130, easing = FastOutLinearInEasing)) }
                         }
-
-                        vm.pinnedLetter = current.takeIf { it != STAR }
-                        scrubbing = false
-                        scope.launch { bubbleAlpha.snapTo(0f) }
-                        scope.launch { wave.animateTo(0f, tween(130, easing = FastOutLinearInEasing)) }
                     }
                 },
         ) {
@@ -547,29 +553,33 @@ private fun SectionList(
     }
     LaunchedEffect(selected, headerIndex) { headerIndex[selected]?.let { listState.scrollToItem(it) } }
 
-    LazyColumn(
-        state = listState,
-        userScrollEnabled = othersVisible,
-        contentPadding = PaddingValues(top = if (wide) WideListTop else ListTop - statusTop, bottom = 160.dp),
-        modifier = Modifier.fillMaxSize().then(if (wide) Modifier.windowInsetsPadding(WideTopInsets).widthIn(max = WideListWidth) else Modifier.statusBarsPadding()),
-    ) {
-        sections.forEach { section ->
-            val fade = if (section.key == selected) Modifier else Modifier.graphicsLayer { alpha = othersAlpha.value }
-            item(key = "h:" + section.key) {
-                Text(
-                    section.title,
-                    color = LocalInk.current.copy(alpha = 0.85f),
-                    fontSize = 18.sp,
-                    modifier = fade.padding(start = 49.dp, top = 8.dp, bottom = 4.dp),
-                )
-            }
-            items(section.rows, key = { section.key + it.key }) { row ->
-                Box(fade) {
-                    when (row) {
-                        is AppSectionRow -> AppRow(row.app, vm.iconStyle, big = true, onClick = { vm.launch(row.app) }, onLongClick = { onAppMenu(row.app) })
-                        is FolderSectionRow -> FolderRow(vm, row.folder, big = true, onLongClick = { onFolderMenu(row.folder.id) })
-                        is ActionSectionRow -> ItemRow(row.label, true, true, onClick = row.onClick, onLongClick = row.onClick) {
-                            Glyph(Modifier.size(it)) { c -> drawGear(c) }
+    BoxWithConstraints(Modifier.fillMaxSize().then(if (wide) Modifier.windowInsetsPadding(WideTopInsets).widthIn(max = WideListWidth) else Modifier.statusBarsPadding())) {
+        // Sur grand écran, sans cette place en bas, les dernières lettres ne peuvent pas monter en haut de la liste.
+        val bottom = if (wide) (maxHeight - WideListTop - SectionHeaderHeight).coerceAtLeast(160.dp) else 160.dp
+        LazyColumn(
+            state = listState,
+            userScrollEnabled = othersVisible,
+            contentPadding = PaddingValues(top = if (wide) WideListTop else ListTop - statusTop, bottom = bottom),
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            sections.forEach { section ->
+                val fade = if (section.key == selected) Modifier else Modifier.graphicsLayer { alpha = othersAlpha.value }
+                item(key = "h:" + section.key) {
+                    Text(
+                        section.title,
+                        color = LocalInk.current.copy(alpha = 0.85f),
+                        fontSize = 18.sp,
+                        modifier = fade.padding(start = 49.dp, top = 8.dp, bottom = 4.dp),
+                    )
+                }
+                items(section.rows, key = { section.key + it.key }) { row ->
+                    Box(fade) {
+                        when (row) {
+                            is AppSectionRow -> AppRow(row.app, vm.iconStyle, big = true, onClick = { vm.launch(row.app) }, onLongClick = { onAppMenu(row.app) })
+                            is FolderSectionRow -> FolderRow(vm, row.folder, big = true, onLongClick = { onFolderMenu(row.folder.id) })
+                            is ActionSectionRow -> ItemRow(row.label, true, true, onClick = row.onClick, onLongClick = row.onClick) {
+                                Glyph(Modifier.size(it)) { c -> drawGear(c) }
+                            }
                         }
                     }
                 }

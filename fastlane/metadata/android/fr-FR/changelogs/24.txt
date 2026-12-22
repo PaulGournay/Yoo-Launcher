@@ -1,0 +1,3 @@
+- Barre de lettres fiable après une rotation de l'écran
+- Sur tablette, la lettre touchée s'affiche toujours en haut de la liste
+- Un deuxième doigt sur la barre ne change plus la lettre

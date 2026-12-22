@@ -1,0 +1,3 @@
+- Letter bar stays accurate after rotating the screen
+- On tablets, the letter you touch always shows at the top of the list
+- A second finger on the bar no longer changes the letter
