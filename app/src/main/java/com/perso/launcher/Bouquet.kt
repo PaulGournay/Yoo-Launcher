@@ -71,6 +71,8 @@ private const val ShimmerMillis = 120L
 // Une seule boucle cadence le vent et le scintillement : 66 ms + attente de la vsync ≈ 12 images/s, assez pour un
 // balancement lent ; divise par ~3 le travail du RenderThread (shaders AGSL plein écran) par rapport aux 25 ms d'avant.
 private const val FrameMillis = 66L
+// Sans toucher ni retour sur l'accueil pendant ce délai, le bouquet se fige pour laisser le GPU au repos.
+private const val RestMillis = 10_000L
 private const val RowRatio = 1.25f
 private const val RampSize = 14
 private const val GustSeconds = 9f
@@ -880,9 +882,11 @@ fun HomeBouquet(style: BouquetStyle, running: Boolean, wilt: Float, vivid: Boole
         }
         launch {
             // Vent et scintillement sur les mêmes images, pour ne pas redessiner deux fois à des instants différents.
+            // `running` repasse à vrai après chaque toucher ou retour sur l'accueil, ce qui relance ce délai.
+            val restAt = SystemClock.uptimeMillis() + RestMillis
             var last = 0L
             var shimmer = 0L
-            while (true) {
+            while (SystemClock.uptimeMillis() < restAt) {
                 withFrameNanos { now ->
                     if (last != 0L) {
                         val dt = (now - last) / 1e9f
