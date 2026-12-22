@@ -142,6 +142,10 @@ class Prefs(context: Context) {
         get() = sp.getString("bouquet", "")!!.ifEmpty { null }?.let(BouquetStyle::valueOf)
         set(v) = sp.edit { putString("bouquet", v?.name.orEmpty()) }
 
+    var flowers: Flowers
+        get() = Flowers.valueOf(sp.getString("flowers", Flowers.LYS.name)!!)
+        set(v) = sp.edit { putString("flowers", v.name) }
+
     var themeName: String?
         get() = sp.getString("themeName", null)
         set(v) = sp.edit { putString("themeName", v) }
@@ -344,6 +348,7 @@ data class Theme(
     val ink: Int?,
     val wallpaperFile: String? = null,
     val garden: BouquetStyle? = null,
+    val flowers: Flowers = Flowers.LYS,
 ) {
     val wallFile: File? get() = wallpaperFile?.let(::File)?.takeIf(File::exists)
 
@@ -357,6 +362,7 @@ data class Theme(
         .put("ink", ink?.let { Integer.toHexString(it) }.orEmpty())
         .put("wallpaperFile", wallpaperFile.orEmpty())
         .put("garden", garden?.name.orEmpty())
+        .put("flowers", flowers.name)
 
     companion object {
         fun fromJson(o: JSONObject) = Theme(
@@ -369,6 +375,7 @@ data class Theme(
             ink = o.getString("ink").ifEmpty { null }?.toLong(16)?.toInt(),
             wallpaperFile = o.optString("wallpaperFile").ifEmpty { null },
             garden = o.optString("garden").ifEmpty { null }?.let(BouquetStyle::valueOf),
+            flowers = Flowers.valueOf(o.optString("flowers", Flowers.LYS.name)),
         )
     }
 }
@@ -392,6 +399,12 @@ val ReadyThemes = listOf(
     Theme("Noir", Wallpaper.NOIR, ClockStyle.THIN, ListFont.MANROPE, IconStyle.MONO, false, 0xFFFFFFFF.toInt()),
     Theme("Jardin nuit", Wallpaper.NOIR, ClockStyle.BUTLER, ListFont.BUTLER, IconStyle.MONO, false, 0xFFFFFFFF.toInt(), garden = BouquetStyle.NUIT),
     Theme("Jardin jour", Wallpaper.BLANC, ClockStyle.BUTLER, ListFont.BUTLER, IconStyle.MONO, false, 0xFF1A1A1A.toInt(), garden = BouquetStyle.JOUR),
+    Theme("Roses", Wallpaper.NOIR, ClockStyle.BODONI, ListFont.BUTLER, IconStyle.MONO, false, 0xFFFFFFFF.toInt(), garden = BouquetStyle.NUIT, flowers = Flowers.ROSES),
+    Theme("Tournesols", Wallpaper.NOIR, ClockStyle.GROTESK, ListFont.GROTESK, IconStyle.MONO, false, 0xFFFFFFFF.toInt(), garden = BouquetStyle.NUIT, flowers = Flowers.TOURNESOLS),
+    Theme("Coquelicots", Wallpaper.BLANC, ClockStyle.THIN, ListFont.MANROPE, IconStyle.MONO, false, 0xFF1A1A1A.toInt(), garden = BouquetStyle.JOUR, flowers = Flowers.COQUELICOTS),
+    Theme("Tulipes", Wallpaper.BLANC, ClockStyle.BUTLER, ListFont.BUTLER, IconStyle.MONO, false, 0xFF1A1A1A.toInt(), garden = BouquetStyle.JOUR, flowers = Flowers.TULIPES),
+    Theme("Marguerites", Wallpaper.NOIR, ClockStyle.CAVIAR, ListFont.CAVIAR, IconStyle.MONO, false, 0xFFFFFFFF.toInt(), garden = BouquetStyle.NUIT, flowers = Flowers.MARGUERITES),
+    Theme("Dahlias", Wallpaper.NOIR, ClockStyle.BUTLER, ListFont.BUTLER, IconStyle.MONO, false, 0xFFFFFFFF.toInt(), garden = BouquetStyle.NUIT, flowers = Flowers.DAHLIAS),
 )
 
 enum class MusicBackground(val label: String, val hint: String) {

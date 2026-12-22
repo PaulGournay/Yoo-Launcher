@@ -13,10 +13,8 @@ def splat(P, C, part, d, x0, y0, w, h):
     ix, iy, z = ix[ok], iy[ok], P[ok, 2]
     C, part, d = C[ok], part[ok], d[ok]
     lin = iy * w + ix
-    order = np.lexsort((-z, lin))
-    lin_s = lin[order]
-    first = np.ones(len(lin_s), bool); first[1:] = lin_s[1:] != lin_s[:-1]
-    sel = order[first]
+    # Le dernier écrit gagne : trié du plus loin au plus proche, chaque pixel garde le point de devant.
+    sel = np.argsort(z, kind='stable')
     rgb = np.zeros((h * w, 3), np.float32); cov = np.zeros(h * w, np.float32)
     pb = np.zeros(h * w, np.uint8); db = np.zeros(h * w, np.float32)
     rgb[lin[sel]] = C[sel]; cov[lin[sel]] = 1; pb[lin[sel]] = part[sel]; db[lin[sel]] = d[sel]
@@ -32,9 +30,9 @@ def splat(P, C, part, d, x0, y0, w, h):
     return rgb, cov, pb, db
 
 
-def lift(col):
+def lift(col, dark=0.38):
     h, s, v = colorsys.rgb_to_hsv(*col)
-    return np.array(colorsys.hsv_to_rgb(h, min(1, s * 1.1), 0.38 + 0.62 * v))
+    return np.array(colorsys.hsv_to_rgb(h, min(1, s * 1.1), dark + (1 - dark) * v))
 
 
 def dir_char(ang):
@@ -47,7 +45,7 @@ def dir_char(ang):
     return '\\'
 
 
-def cells(rgb, cov, part=None, dirs=None, order=None, thresh=0.3):
+def cells(rgb, cov, part=None, dirs=None, order=None, thresh=0.3, dark=0.38):
     h, w = cov.shape
     rows, cols = h // CH, w // CW
     cv = cov.reshape(rows, CH, cols, CW).mean((1, 3))
@@ -60,6 +58,8 @@ def cells(rgb, cov, part=None, dirs=None, order=None, thresh=0.3):
         pc = [(part == k).reshape(rows, CH, cols, CW).sum((1, 3)) for k in range(6)]
     for r in range(rows):
         for c in range(cols):
+            if cv[r, c] == 0:
+                continue
             special = None
             if pc is not None:
                 blk = (slice(r * CH, (r + 1) * CH), slice(c * CW, (c + 1) * CW))
@@ -93,7 +93,7 @@ def cells(rgb, cov, part=None, dirs=None, order=None, thresh=0.3):
                 else:
                     char = RAMP[min(len(RAMP) - 1, int((max(col) ** 0.85) * len(RAMP) * 1.05))]
             ch[r, c] = GI[char]
-            out[r, c] = (lift(np.clip(col, 0, 1)) * 255).astype(np.uint8)
+            out[r, c] = (lift(np.clip(col, 0, 1), dark) * 255).astype(np.uint8)
             if order is not None:
                 o = order[r * CH:(r + 1) * CH, c * CW:(c + 1) * CW]
                 o = o[o < 8]

@@ -1,13 +1,13 @@
 Un launcher Android minimaliste, avec un vrai jardin vivant en fond. Plus tu scrolles sur les réseaux, plus tes fleurs fanent. Chaque nuit, elles repoussent.
 
 <b>Pourquoi Yoo ?</b>
-• Un jardin qui te ressemble : des lys dessinés en 3D puis convertis en caractères ASCII, qui éclosent en 32 étapes à chaque déverrouillage pendant que l'herbe ondule au vent.
+• Un jardin qui te ressemble : sept bouquets au choix, dessinés en 3D puis convertis en caractères ASCII, qui éclosent en 32 étapes à chaque déverrouillage pendant que l'herbe ondule au vent.
 • Un miroir de ton temps d'écran, sans chiffres : dès 15 minutes de réseaux dans la journée, les couleurs ternissent. À 2 heures, les têtes penchent et les pétales tombent dans l'herbe.
 • Rien de superflu : une horloge, ton agenda, ta musique, tes favoris, une barre de lettres.
 • Rien ne sort de ton téléphone : pas de compte, pas de pub, pas de permission internet.
 
 <b>Le jardin</b>
-• Bouquet de lys en 3D rendus en ASCII, en version jour et nuit
+• Lys, roses, tournesols, coquelicots, tulipes, marguerites ou dahlias, en 3D rendue en ASCII, en version jour et nuit
 • Éclosion animée à chaque déverrouillage, herbe qui ondule au vent
 • Fleurs qui fanent avec ton temps sur les réseaux : seuil réglable de 30 min à 4 h, liste d'applis modifiable, retour à zéro chaque nuit
 • Couleurs plus vives les jours où tu ne scrolles pas
@@ -36,7 +36,7 @@ Un launcher Android minimaliste, avec un vrai jardin vivant en fond. Plus tu scr
 • Dossiers, applis renommées, applis masquées
 
 <b>Les thèmes</b>
-• 10 thèmes prêts et un éditeur avec aperçu en direct
+• 16 thèmes prêts et un éditeur avec aperçu en direct
 • Mes thèmes et historique pour revenir au thème d'avant
 • Icônes en couleur, au trait ou masquées, et packs d'icônes
 • Seul le fond de l'accueil change : ton écran verrouillé reste tel quel

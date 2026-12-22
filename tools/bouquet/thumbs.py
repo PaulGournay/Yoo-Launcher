@@ -1,0 +1,43 @@
+"""Vignettes des bouquets pour les réglages : la grande fleur de chaque fichier, en version nuit et jour, sur fond transparent."""
+import colorsys, os, struct, sys, zlib
+import numpy as np
+from PIL import Image
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+RES = os.path.join(HERE, '..', '..', 'app', 'src', 'main', 'res')
+NAMES = ['lys', 'roses', 'tournesols', 'coquelicots', 'tulipes', 'marguerites', 'dahlias']
+
+
+def big_head(path):
+    d = zlib.decompress(open(path, 'rb').read()); p = 4
+    cols, rows, aw, ah, n = struct.unpack_from('>4HB', d, p); p += 9 + n + 2 * 12 + 4
+    count = d[p]; p += 1; heads = []
+    for _ in range(count):
+        head = struct.unpack_from('>2h4H', d, p); stages, per = struct.unpack_from('>2B', d, p + 12); p += 14 + 12 + 32
+        heads.append((head, stages, per))
+    p += 2 + 4 * struct.unpack_from('>H', d, p)[0]
+    k = aw * ah; cells = np.frombuffer(d, np.uint8, k, p).reshape(ah, aw); rgb = np.frombuffer(d, np.uint8, 3 * k, p + k).reshape(ah, aw, 3)
+    (gx, gy, w, h, ax, ay), stages, per = max(heads, key=lambda x: x[0][2] * x[0][3])
+    s = stages - 1; at = (slice(ay + s // per * h, ay + s // per * h + h), slice(ax + s % per * w, ax + s % per * w + w))
+    m = cells[at] > 0; ys, xs = np.nonzero(m); box = (slice(ys.min(), ys.max() + 1), slice(xs.min(), xs.max() + 1))
+    return rgb[at][box], m[box]
+
+
+def day(c):
+    h, l, s = colorsys.rgb_to_hls(*(c / 255)); return [int(255 * v) for v in colorsys.hls_to_rgb(h, 0.12 + 0.4 * l, min(1, s * 1.5) * (1 - 0.65 * (lambda t: t * t * (3 - 2 * t))(min(1, max(0, (l - 0.72) / 0.23)))))]
+
+
+def main():
+    out = os.path.join(RES, 'drawable-nodpi')
+    for name in NAMES:
+        path = os.path.join(sys.argv[1] if len(sys.argv) > 1 else os.path.join(RES, 'raw'), 'bouquet.bin' if name == 'lys' else f'bouquet_{name}.bin')
+        rgb, m = big_head(path)
+        for mode in ('night', 'day'):
+            c = rgb if mode == 'night' else np.array([[day(x) for x in row] for row in rgb], np.uint8)
+            img = Image.fromarray(np.dstack([c, m * 255]).astype(np.uint8), 'RGBA')
+            w, h = img.size; f = 232 / max(w, h * 1.25)
+            img = img.resize((round(w * f), round(h * 1.25 * f)), Image.BICUBIC)
+            tile = Image.new('RGBA', (240, 240)); tile.paste(img, ((240 - img.width) // 2, (240 - img.height) // 2)); tile.save(os.path.join(out, f'flower_{name}_{mode}.webp'), quality=88)
+
+
+main()

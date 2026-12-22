@@ -38,7 +38,7 @@
 
 ## Pourquoi Yoo ?
 
-🌸 **Un jardin qui te ressemble.** Des lys dessinés en 3D puis convertis en caractères ASCII, qui éclosent en 32 étapes à chaque déverrouillage pendant que l'herbe ondule au vent. Aucun autre launcher n'a ça.
+🌸 **Un jardin qui te ressemble.** Sept bouquets au choix, dessinés en 3D puis convertis en caractères ASCII, qui éclosent en 32 étapes à chaque déverrouillage pendant que l'herbe ondule au vent. Aucun autre launcher n'a ça.
 
 🥀 **Un miroir de ton temps d'écran, sans chiffres.** Instagram, TikTok, YouTube, Snapchat… dès 15 minutes de réseaux dans la journée, les couleurs ternissent. À 2 heures, les têtes penchent et les pétales tombent dans l'herbe. Tu vois d'un coup d'œil où en est ta journée, sans appli de « bien-être » ni notification culpabilisante.
 
@@ -49,7 +49,8 @@
 ## Tout ce qu'il sait faire
 
 ### 🌷 Le jardin
-- Bouquet de **lys en 3D rendus en ASCII**, en version jour (fond blanc) et nuit (fond noir)
+- Bouquet de **fleurs en 3D rendues en ASCII**, en version jour (fond blanc) et nuit (fond noir)
+- **7 bouquets au choix** : lys, roses, tournesols, coquelicots, tulipes, marguerites, dahlias
 - **Éclosion animée** à chaque déverrouillage, herbe qui ondule au vent
 - **Fleurs qui fanent** avec ton temps sur les réseaux : seuil réglable de 30 min à 4 h, liste d'applis modifiable, retour à zéro chaque nuit
 - Couleurs **plus vives** les jours où tu ne scrolles pas
@@ -91,7 +92,7 @@ Le lecteur et le fond animé sont réservés à la version complète.
 - **Dossiers**, applis renommées, applis masquées
 
 ### 🎨 Les thèmes
-- **10 thèmes prêts** : Jardin jour, Jardin nuit, Papier, Nuit, Aube, Sable, Océan, Rétro, Blanc, Noir
+- **16 thèmes prêts** : Jardin jour, Jardin nuit, Roses, Tournesols, Coquelicots, Tulipes, Marguerites, Dahlias, Papier, Nuit, Aube, Sable, Océan, Rétro, Blanc, Noir
 - **Éditeur avec aperçu en direct** : horloge, police, couleur, icônes, fond
 - **Mes thèmes** pour garder tes créations, **historique** pour revenir au thème d'avant en un appui
 - Icônes en couleur, au trait ou masquées, et **packs d'icônes**
@@ -164,7 +165,7 @@ La release est signée avec ta propre clé : mets `YOO_STORE_FILE`, `YOO_STORE_P
 
 Android 13 minimum, Kotlin + Jetpack Compose, aucune dépendance en dehors d'AndroidX. Le bouquet est rendu par un shader AGSL.
 
-**Le bouquet** est généré par les scripts Python de [`tools/bouquet`](tools/bouquet) : chaque lys est modélisé en 3D, éclairé, puis converti en caractères.
+**Les bouquets** sont générés par les scripts Python de [`tools/bouquet`](tools/bouquet) : chaque fleur est modélisée en 3D, éclairée, puis convertie en caractères.
 
 <p align="center">
   <img src="docs/lys-3d.gif" alt="Un lys en 3D avant sa conversion en ASCII" width="240">

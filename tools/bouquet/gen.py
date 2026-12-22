@@ -1,20 +1,26 @@
-import sys, math, random, struct, zlib, json
+import sys, math, random
 import numpy as np
 from PIL import Image, ImageDraw
 from scipy import ndimage as ndi
-import os, tempfile
+import os
+from concurrent.futures import ProcessPoolExecutor
 HERE = os.path.dirname(os.path.abspath(__file__))
-WORK = os.path.join(tempfile.gettempdir(), 'yoo-bouquet') + os.sep
-os.makedirs(WORK, exist_ok=True)
-BIN = os.path.join(HERE, '..', '..', 'app', 'src', 'main', 'res', 'raw', 'bouquet.bin')
 sys.path.insert(0, HERE)
 from lily import head_points, STAGES, KEYS
 from raster import splat, cells, GLYPHS, GI, RAMP, lift, CW, CH
+from species import GARDENS
+from pack import pack
 
-COLS, ROWS = 132, 165
+# Usage : gen.py <jardin> [--final] ; --final ne calcule que les fleurs ouvertes, pour juger une composition en quelques secondes.
+NAME = sys.argv[1] if len(sys.argv) > 1 else 'lys'
+FINAL = '--final' in sys.argv
+GARDEN = GARDENS.get(NAME)
+MAKE = GARDEN['make'] if GARDEN else head_points
+COLS, ROWS = 176, 220
+S = COLS / 132  # les tailles ci-dessous sont celles de l'ancienne grille de 132 colonnes
 W, H = COLS * CW, ROWS * CH
 rnd = random.Random(5)
-BASE = (0.6 * W, H + 40)
+BASE = (0.6 * W, H + 40 * S)
 
 FLOWERS = [
     dict(mode='red', x=0.50, y=0.22, w=560, yaw=10, pitch=32, roll=8),
@@ -33,8 +39,10 @@ FLOWERS = [
     dict(mode='yellow', x=0.70, y=0.04, w=210, yaw=-10, pitch=40, cap=4),
     dict(mode='magenta', x=0.88, y=0.74, w=190, yaw=-25, pitch=30, cap=3),
 ]
+if GARDEN:
+    FLOWERS = GARDEN['flowers']
 for i, f in enumerate(FLOWERS):
-    f['L'] = f['w'] * 0.6
+    f['L'] = f['w'] * 0.6 * S
     f['seed'] = i * 1.7
     f['bud_pitch'] = 62 + (i * 7) % 15
 
@@ -118,115 +126,173 @@ def crop(ch, rgb, od):
     return dict(gx=int(c0), gy=int(r0), w=int(c1 - c0), h=int(r1 - r0), ch=ch[r0:r1, c0:c1], rgb=rgb[r0:r1, c0:c1], od=od[r0:r1, c0:c1])
 
 
-leaves_layer = Layer()
-for i in range(22):
-    side = -1 if i % 2 == 0 else 1
-    leaf(leaves_layer, (BASE[0] + rnd.uniform(-90, 90), H - rnd.uniform(10, 260)), -math.pi / 2 + side * rnd.uniform(0.15, 1.05),
-         rnd.uniform(260, 620), rnd.uniform(26, 42), side * rnd.uniform(0.05, 0.2), rnd.uniform(0.08, 0.3))
-lch, lrgb, lod = cells(leaves_layer.rgb, leaves_layer.alpha, order=leaves_layer.order)
-leaves = crop(lch, lrgb, lod)
+def shadows(P, C, part, L):
+    """Ombre les creux : un point caché derrière des voisins plus proches de l'oeil s'assombrit, ce qui détache les pétales."""
+    x0, y0 = P[:, 0].min() - 2, P[:, 1].min() - 2
+    q = 2.0
+    ix, iy = ((P[:, 0] - x0) / q).astype(int), ((P[:, 1] - y0) / q).astype(int)
+    w, h = ix.max() + 3, iy.max() + 3
+    front = np.full(h * w, -1e9); np.maximum.at(front, iy * w + ix, P[:, 2])
+    front = front.reshape(h, w); m = front > -1e8
+    z = np.where(m, front, 0.0)
+    k = np.zeros(len(P))
+    for sigma, weight in ((0.02 * L, 0.5), (0.07 * L, 0.5)):
+        sg = max(0.8, sigma / q)
+        blur = ndi.gaussian_filter(z, sg) / np.maximum(ndi.gaussian_filter(m.astype(float), sg), 1e-3)
+        k += weight * np.clip((blur[iy, ix] - P[:, 2]) / (2.2 * sigma), 0, 1)
+    k = np.where(part == 1, k, 0.4 * k)
+    return C * (1 - 0.4 * k)[:, None]
 
-flowers = []
-for i, f in enumerate(FLOWERS):
-    n = round(f.get('cap', KEYS - 1) * (STAGES - 1) / (KEYS - 1)) + 1
-    ax, ay = f['x'] * W, f['y'] * H + 0.12 * f['L']
-    d = rnd.uniform(0.0, 0.12)
-    base = (BASE[0] + rnd.uniform(-50, 50), BASE[1])
-    layer = Layer()
-    stem(layer, base, (ax, ay), rnd.uniform(-140, 140), d, 0.32, 7 if 'cap' not in f else 5)
-    sch, srgb, sod = cells(layer.rgb, layer.alpha, order=layer.order)
-    st = crop(sch, srgb, sod)
-    data = []
-    for s in range(n):
-        P, C, part, dirs = head_points(f, s)
-        P = P + np.array([ax, ay, 0.0])
-        data.append((P, C, part, dirs))
-    allp = np.concatenate([x[0] for x in data])
-    c0 = max(-4, int(math.floor(allp[:, 0].min() / CW)) - 1); c1 = min(COLS + 4, int(math.ceil(allp[:, 0].max() / CW)) + 1)
-    r0 = max(0, int(math.floor(allp[:, 1].min() / CH)) - 1); r1 = min(ROWS, int(math.ceil(allp[:, 1].max() / CH)) + 1)
-    hw, hh = c1 - c0, r1 - r0
+
+def crisp(rgb, cov, L):
+    """Accentue le relief à l'échelle d'un pétale : à taille réelle, un caractère ne garde que les écarts francs."""
+    y = rgb @ np.array([0.3, 0.55, 0.15])
+    out = rgb
+    for sigma, gain in ((1.1 * CW, 0.9), (max(2.6 * CW, 0.09 * L), 0.55)):
+        base = ndi.gaussian_filter(y * cov, sigma) / np.maximum(ndi.gaussian_filter(cov, sigma), 1e-3)
+        out = out * np.clip(1 + gain * (y - base) / (base + 0.12), 0.35, 1.7)[..., None]
+    out = np.where(cov[..., None] > 0, out, rgb)
+    over = np.maximum(out.max(-1, keepdims=True), 1)  # une couleur trop vive garde sa teinte
+    return out / over
+
+
+def head_stage(job):
+    f, s, ax, ay, make = job
+    P, C, part, dirs = make(f, s)
+    C = shadows(P, C, part, f['L'])
+    P = P + np.array([ax, ay, 0.0])
+    c0 = max(-4, int(math.floor(P[:, 0].min() / CW)) - 1); c1 = min(COLS + 4, int(math.ceil(P[:, 0].max() / CW)) + 1)
+    r0 = max(0, int(math.floor(P[:, 1].min() / CH)) - 1); r1 = min(ROWS, int(math.ceil(P[:, 1].max() / CH)) + 1)
+    rgb, cov, pb, db = splat(P, C, part, dirs, c0 * CW, r0 * CH, (c1 - c0) * CW, (r1 - r0) * CH)
+    ch, col, _ = cells(crisp(rgb, cov, f['L']), cov, pb, db, dark=0.2)
+    return c0, r0, ch, col
+
+
+def merge(parts):
+    """Toutes les étapes d'une fleur dans le même cadre."""
+    c0 = min(p[0] for p in parts); r0 = min(p[1] for p in parts)
+    c1 = max(p[0] + p[2].shape[1] for p in parts); r1 = max(p[1] + p[2].shape[0] for p in parts)
     stages = []
-    for (P, C, part, dirs) in data:
-        rgb, cov, pb, db = splat(P, C, part, dirs, c0 * CW, r0 * CH, hw * CW, hh * CH)
-        ch, col, _ = cells(rgb, cov, pb, db)
-        stages.append((ch, col))
-    start = d + 0.3
-    end = start + (1 - start) * rnd.uniform(0.86, 1.0)
-    flowers.append(dict(spec=f, n=n, head=dict(gx=c0, gy=r0, w=hw, h=hh, stages=stages), stem=st,
-                        start=start, end=end, baseRow=BASE[1] / CH, attachRow=ay / CH,
-                        amp=(0.9 + 1.5 * (BASE[1] - ay) / H) * (0.8 if 'cap' in f else 1.0),
-                        delay=f['x'] * 1.4, phase=rnd.uniform(0, 2 * math.pi), period=rnd.uniform(3.2, 4.6)))
-    print('flower', i, f['mode'], 'head', hw, hh, 'stages', n, 'stem', st['w'], st['h'], flush=True)
+    for x, y, ch, col in parts:
+        a = np.zeros((r1 - r0, c1 - c0), np.uint8); b = np.zeros((r1 - r0, c1 - c0, 3), np.uint8)
+        a[y - r0:y - r0 + ch.shape[0], x - c0:x - c0 + ch.shape[1]] = ch; b[y - r0:y - r0 + ch.shape[0], x - c0:x - c0 + ch.shape[1]] = col
+        stages.append((a, b))
+    return dict(gx=c0, gy=r0, w=c1 - c0, h=r1 - r0, stages=stages)
 
-flowers.sort(key=lambda fl: ('cap' not in fl['spec'], fl['spec']['y']))
 
-final = np.zeros((ROWS, COLS + 8), bool); heads_final = np.zeros((ROWS, COLS + 8), bool)
-for spr in [leaves] + [fl['stem'] for fl in flowers]:
-    final[spr['gy']:spr['gy'] + spr['h'], spr['gx'] + 4:spr['gx'] + 4 + spr['w']] |= spr['ch'] > 0
-for fl in flowers:
-    hd = fl['head']; m = hd['stages'][-1][0] > 0
-    final[hd['gy']:hd['gy'] + hd['h'], hd['gx'] + 4:hd['gx'] + 4 + hd['w']] |= m
-    heads_final[hd['gy']:hd['gy'] + hd['h'], hd['gx'] + 4:hd['gx'] + 4 + hd['w']] |= m
-final, heads_final = final[:, 4:4 + COLS], heads_final[:, 4:4 + COLS]
-near = ndi.binary_dilation(heads_final, np.ones((9, 13), bool))
-sparks = []
-tries = 0
-while len(sparks) < 70 and tries < 4000:
-    tries += 1
-    c = rnd.randrange(COLS); r = rnd.randrange(int(ROWS * 0.8))
-    if not final[r, c] and near[r, c]:
-        sparks.append((c, r))
+def sprig(layer, base, top, sway, at, side, length, t0):
+    """Feuille accrochée à la tige, à la fraction at de sa hauteur."""
+    p = bez(base, ((base[0] + top[0]) / 2 + sway, (base[1] + top[1]) / 2), top, at)
+    leaf(layer, p, -math.pi / 2 + side * rnd.uniform(0.7, 1.15), length, length * 0.34, side * rnd.uniform(0.05, 0.22), t0, 0.12)
 
-GR = 24
-grnd = random.Random(11)
-GW = (COLS + 6) * CW
-gh = GR * CH
-g_rgb = np.zeros((gh, GW, 3), np.float32); g_cov = np.zeros((gh, GW), np.float32)
-g_dir = np.zeros((gh, GW), np.float32); g_ord = np.full((gh, GW), 9.0, np.float32); g_z = np.full((gh, GW), -1.0, np.float32)
-GD, GL, GY, GK = np.array([0.10, 0.32, 0.10]), np.array([0.42, 0.70, 0.24]), np.array([0.62, 0.74, 0.26]), np.array([0.05, 0.22, 0.07])
-for b in range(460):
-    bx = grnd.uniform(0, GW); height = gh * (0.3 + 0.7 * grnd.random() ** 0.8)
-    lean = grnd.uniform(-0.35, 0.35); curl = grnd.uniform(-0.5, 0.5)
-    r = grnd.random()
-    tip = GY if r < 0.1 else GK if r < 0.25 else GL * grnd.uniform(0.8, 1.1)
-    t0 = grnd.uniform(0.0, 0.08); dur = grnd.uniform(0.18, 0.26)
-    n = int(height * 2.5)
-    s = np.linspace(0, 1, n)
-    ang = math.pi / 2 + lean + curl * s ** 2
-    xs = bx + np.cumsum(np.cos(ang)) * height / n; ys = gh + 2 - np.cumsum(np.sin(ang)) * height / n
-    width = grnd.uniform(2.0, 3.4) * (1 - 0.75 * s) + 0.6
-    col = GD[None, :] * (1 - s[:, None] ** 0.7) + tip[None, :] * s[:, None] ** 0.7
-    deg = np.degrees(ang) % 180
-    for k in range(n):
-        rr = width[k] / 2
-        x0, x1 = int(math.floor(xs[k] - rr)), int(math.ceil(xs[k] + rr)); y0, y1 = int(math.floor(ys[k] - rr)), int(math.ceil(ys[k] + rr))
-        for yy in range(max(0, y0), min(gh, y1 + 1)):
-            for xx in range(max(0, x0), min(GW, x1 + 1)):
-                if (xx + 0.5 - xs[k]) ** 2 + (yy + 0.5 - ys[k]) ** 2 <= rr * rr + 0.25 and g_z[yy, xx] < b:
-                    g_z[yy, xx] = b; g_rgb[yy, xx] = col[k]; g_cov[yy, xx] = 1; g_dir[yy, xx] = deg[k]; g_ord[yy, xx] = t0 + dur * s[k]
-grows, gcols = GR, COLS + 6
-gch = np.zeros((grows, gcols), np.uint8); gcl = np.zeros((grows, gcols, 3), np.uint8); god = np.zeros((grows, gcols), np.uint8)
-cv = g_cov.reshape(grows, CH, gcols, CW).mean((1, 3))
-for r in range(grows):
-    for c in range(gcols):
-        if cv[r, c] < 0.16:
-            continue
-        blk = (slice(r * CH, (r + 1) * CH), slice(c * CW, (c + 1) * CW))
-        m = g_cov[blk] > 0
-        colr = g_rgb[blk][m].mean(0)
-        if cv[r, c] > 0.72:
-            ch = RAMP[min(len(RAMP) - 1, int((max(colr) ** 0.85) * len(RAMP) * 1.05))]
-        else:
-            a = float(np.median(g_dir[blk][m]))
-            ch = '|' if 75 <= a < 105 else '/' if a < 75 else '\\'
-            if r < grows - 1 and cv[r - 1, c] < 0.16 and r > 0:
-                ch = "'" if cv[r, c] < 0.3 else ch
-        gch[r, c] = GI[ch]; gcl[r, c] = (lift(np.clip(colr, 0, 1)) * 255).astype(np.uint8)
-        o = g_ord[blk][m]
-        god[r, c] = int(np.clip(float(np.median(o)), 0, 1) * 254) + 1
-grass = dict(gx=-3, gy=ROWS - GR, w=gcols, h=grows, ch=gch, rgb=gcl, od=god)
-print('grass cells', int((gch > 0).sum()), 'of', gch.size)
 
-import pickle
-pickle.dump(dict(leaves=leaves, grass=grass, flowers=flowers, sparks=sparks, COLS=COLS, ROWS=ROWS), open(WORK + 'parts.pkl', 'wb'))
-exec(open(os.path.join(HERE, 'pack.py')).read())
+def main():
+    count, reach, broad = GARDEN['leaves'] if GARDEN else (22, 1.0, 1.0)
+    thick = GARDEN['stem'] if GARDEN else 7
+    leaves_layer = Layer()
+    for i in range(count):
+        side = -1 if i % 2 == 0 else 1
+        leaf(leaves_layer, (BASE[0] + rnd.uniform(-90, 90) * S, H - rnd.uniform(10, 260) * S), -math.pi / 2 + side * rnd.uniform(0.15, 1.05),
+             rnd.uniform(260, 620) * S * reach, rnd.uniform(26, 42) * S * broad, side * rnd.uniform(0.05, 0.2), rnd.uniform(0.08, 0.3))
+    leaves = crop(*cells(leaves_layer.rgb, leaves_layer.alpha, order=leaves_layer.order))
+
+    flowers, jobs = [], []
+    for i, f in enumerate(FLOWERS):
+        n = round(f.get('cap', KEYS - 1) * (STAGES - 1) / (KEYS - 1)) + 1
+        ax, ay = f['x'] * W, f['y'] * H + 0.12 * f['L']
+        d = rnd.uniform(0.0, 0.12)
+        base = (BASE[0] + rnd.uniform(-50, 50) * S, BASE[1])
+        layer = Layer()
+        sway = rnd.uniform(-140, 140) * S
+        stem(layer, base, (ax, ay), sway, d, 0.32, (thick if 'cap' not in f else 5) * S)
+        if GARDEN and 'cap' not in f:
+            for k in range(GARDEN['sprigs']):
+                at = 0.3 + 0.52 * (k + rnd.random()) / GARDEN['sprigs']
+                sprig(layer, base, (ax, ay), sway, at, -1 if k % 2 else 1, rnd.uniform(75, 125) * S, d + 0.32 * at)
+        st = crop(*cells(layer.rgb, layer.alpha, order=layer.order))
+        start = d + 0.3
+        end = start + (1 - start) * rnd.uniform(0.86, 1.0)
+        flowers.append(dict(spec=f, n=1 if FINAL else n, stem=st, start=start, end=end, baseRow=BASE[1] / CH, attachRow=ay / CH,
+                            amp=(0.9 + 1.5 * (BASE[1] - ay) / H) * (0.8 if 'cap' in f else 1.0),
+                            delay=f['x'] * 1.4, phase=rnd.uniform(0, 2 * math.pi), period=rnd.uniform(3.2, 4.6)))
+        jobs.append([(f, s, ax, ay, MAKE) for s in ([n - 1] if FINAL else range(n))])
+    with ProcessPoolExecutor(int(os.environ.get('JOBS', 3))) as pool:
+        done = list(pool.map(head_stage, [j for js in jobs for j in js], chunksize=2))
+    for fl, js in zip(flowers, jobs):
+        fl['head'] = merge(done[:len(js)]); done = done[len(js):]
+
+    flowers.sort(key=lambda fl: ('cap' not in fl['spec'], fl['spec']['y']))
+
+    final = np.zeros((ROWS, COLS + 8), bool); heads_final = np.zeros((ROWS, COLS + 8), bool)
+    for spr in [leaves] + [fl['stem'] for fl in flowers]:
+        final[spr['gy']:spr['gy'] + spr['h'], spr['gx'] + 4:spr['gx'] + 4 + spr['w']] |= spr['ch'] > 0
+    for fl in flowers:
+        hd = fl['head']; m = hd['stages'][-1][0] > 0
+        final[hd['gy']:hd['gy'] + hd['h'], hd['gx'] + 4:hd['gx'] + 4 + hd['w']] |= m
+        heads_final[hd['gy']:hd['gy'] + hd['h'], hd['gx'] + 4:hd['gx'] + 4 + hd['w']] |= m
+    final, heads_final = final[:, 4:4 + COLS], heads_final[:, 4:4 + COLS]
+    near = ndi.binary_dilation(heads_final, np.ones((9, 13), bool))
+    sparks = []
+    tries = 0
+    while len(sparks) < 70 and tries < 4000:
+        tries += 1
+        c = rnd.randrange(COLS); r = rnd.randrange(int(ROWS * 0.8))
+        if not final[r, c] and near[r, c]:
+            sparks.append((c, r))
+
+    GR = 32
+    grnd = random.Random(11)
+    GW = (COLS + 6) * CW
+    gh = GR * CH
+    g_rgb = np.zeros((gh, GW, 3), np.float32); g_cov = np.zeros((gh, GW), np.float32)
+    g_dir = np.zeros((gh, GW), np.float32); g_ord = np.full((gh, GW), 9.0, np.float32); g_z = np.full((gh, GW), -1.0, np.float32)
+    GD, GL, GY, GK = np.array([0.10, 0.32, 0.10]), np.array([0.42, 0.70, 0.24]), np.array([0.62, 0.74, 0.26]), np.array([0.05, 0.22, 0.07])
+    for b in range(620):
+        bx = grnd.uniform(0, GW); height = gh * (0.3 + 0.7 * grnd.random() ** 0.8)
+        lean = grnd.uniform(-0.35, 0.35); curl = grnd.uniform(-0.5, 0.5)
+        r = grnd.random()
+        tip = GY if r < 0.1 else GK if r < 0.25 else GL * grnd.uniform(0.8, 1.1)
+        t0 = grnd.uniform(0.0, 0.08); dur = grnd.uniform(0.18, 0.26)
+        n = int(height * 2.5)
+        s = np.linspace(0, 1, n)
+        ang = math.pi / 2 + lean + curl * s ** 2
+        xs = bx + np.cumsum(np.cos(ang)) * height / n; ys = gh + 2 - np.cumsum(np.sin(ang)) * height / n
+        width = grnd.uniform(2.3, 4.0) * (1 - 0.75 * s) + 0.6
+        col = GD[None, :] * (1 - s[:, None] ** 0.7) + tip[None, :] * s[:, None] ** 0.7
+        deg = np.degrees(ang) % 180
+        for k in range(n):
+            rr = width[k] / 2
+            x0, x1 = int(math.floor(xs[k] - rr)), int(math.ceil(xs[k] + rr)); y0, y1 = int(math.floor(ys[k] - rr)), int(math.ceil(ys[k] + rr))
+            for yy in range(max(0, y0), min(gh, y1 + 1)):
+                for xx in range(max(0, x0), min(GW, x1 + 1)):
+                    if (xx + 0.5 - xs[k]) ** 2 + (yy + 0.5 - ys[k]) ** 2 <= rr * rr + 0.25 and g_z[yy, xx] < b:
+                        g_z[yy, xx] = b; g_rgb[yy, xx] = col[k]; g_cov[yy, xx] = 1; g_dir[yy, xx] = deg[k]; g_ord[yy, xx] = t0 + dur * s[k]
+    grows, gcols = GR, COLS + 6
+    gch = np.zeros((grows, gcols), np.uint8); gcl = np.zeros((grows, gcols, 3), np.uint8); god = np.zeros((grows, gcols), np.uint8)
+    cv = g_cov.reshape(grows, CH, gcols, CW).mean((1, 3))
+    for r in range(grows):
+        for c in range(gcols):
+            if cv[r, c] < 0.16:
+                continue
+            blk = (slice(r * CH, (r + 1) * CH), slice(c * CW, (c + 1) * CW))
+            m = g_cov[blk] > 0
+            colr = g_rgb[blk][m].mean(0)
+            if cv[r, c] > 0.72:
+                ch = RAMP[min(len(RAMP) - 1, int((max(colr) ** 0.85) * len(RAMP) * 1.05))]
+            else:
+                a = float(np.median(g_dir[blk][m]))
+                ch = '|' if 75 <= a < 105 else '/' if a < 75 else '\\'
+                if r < grows - 1 and cv[r - 1, c] < 0.16 and r > 0:
+                    ch = "'" if cv[r, c] < 0.3 else ch
+            gch[r, c] = GI[ch]; gcl[r, c] = (lift(np.clip(colr, 0, 1)) * 255).astype(np.uint8)
+            o = g_ord[blk][m]
+            god[r, c] = int(np.clip(float(np.median(o)), 0, 1) * 254) + 1
+    grass = dict(gx=-3, gy=ROWS - GR, w=gcols, h=grows, ch=gch, rgb=gcl, od=god)
+    print('grass cells', int((gch > 0).sum()), 'of', gch.size)
+
+    out = os.path.join(HERE, '..', '..', 'app', 'src', 'main', 'res', 'raw', 'bouquet.bin' if NAME == 'lys' else f'bouquet_{NAME}.bin')
+    pack(leaves, grass, flowers, sparks, COLS, ROWS, os.environ.get('OUT', out))
+
+
+if __name__ == '__main__':
+    main()

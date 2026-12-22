@@ -63,7 +63,18 @@ import kotlin.math.min
 
 enum class BouquetStyle(val label: String, val background: Color, val strength: Float, val tone: FloatArray, val toneMix: FloatArray) {
     NUIT("Nuit", Color(0xFF000000), 0.8f, floatArrayOf(0.62f, 0.44f, 0.27f, 0.12f), floatArrayOf(0.6f, 1.18f, 0.55f, 0.9f)),
-    JOUR("Jour", Color(0xFFFFFFFF), 0.85f, floatArrayOf(0.52f, 0.37f, 0.22f, 0.15f), floatArrayOf(0.8f, 1f, 0.8f, 0.5f)),
+    JOUR("Jour", Color(0xFFFFFFFF), 1f, floatArrayOf(0.52f, 0.37f, 0.22f, 0.15f), floatArrayOf(0.8f, 1f, 0.8f, 0.5f)),
+}
+
+/** Les fleurs du jardin : un fichier par bouquet, écrit par tools/bouquet, et une vignette de jour et de nuit pour le choix. */
+enum class Flowers(val label: String, val res: Int, val night: Int, val day: Int) {
+    LYS("Lys", R.raw.bouquet, R.drawable.flower_lys_night, R.drawable.flower_lys_day),
+    ROSES("Roses", R.raw.bouquet_roses, R.drawable.flower_roses_night, R.drawable.flower_roses_day),
+    TOURNESOLS("Tournesols", R.raw.bouquet_tournesols, R.drawable.flower_tournesols_night, R.drawable.flower_tournesols_day),
+    COQUELICOTS("Coquelicots", R.raw.bouquet_coquelicots, R.drawable.flower_coquelicots_night, R.drawable.flower_coquelicots_day),
+    TULIPES("Tulipes", R.raw.bouquet_tulipes, R.drawable.flower_tulipes_night, R.drawable.flower_tulipes_day),
+    MARGUERITES("Marguerites", R.raw.bouquet_marguerites, R.drawable.flower_marguerites_night, R.drawable.flower_marguerites_day),
+    DAHLIAS("Dahlias", R.raw.bouquet_dahlias, R.drawable.flower_dahlias_night, R.drawable.flower_dahlias_day),
 }
 
 private const val GrowMillis = 3000
@@ -126,7 +137,7 @@ private fun commonShader(n: Int) = """
         float h = fract(sin(dot(c, float2(12.9898, 78.233)) + floor(tick / period) * 0.618) * 43758.5453);
         float k = gi - 1.0;
         if (h < 0.08 && k < $RampSize.0) {
-            k = mod(k + (mod(c.x + c.y, 2.0) == 0.0 ? 1.0 : ${RampSize - 1}.0), $RampSize.0);
+            k = clamp(k + (mod(c.x + c.y, 2.0) == 0.0 ? 1.0 : -1.0), 0.0, ${RampSize - 1}.0);
         }
         return glyphs.eval(float2(k * slot.x + 1.0 + f.x, 1.0 + f.y)).a;
     }
@@ -338,12 +349,14 @@ private class BouquetData(
 )
 
 private object BouquetSource {
-    @Volatile private var data: BouquetData? = null
+    // Plusieurs Mo par bouquet : seul le dernier est retenu à coup sûr, les autres tant que la mémoire le permet.
+    private var last: BouquetData? = null
+    private val loaded = java.util.EnumMap<Flowers, java.lang.ref.SoftReference<BouquetData>>(Flowers::class.java)
 
     private fun ByteBuffer.sprite() = Sprite(short.toInt(), short.toInt(), char.code, char.code, char.code, char.code)
 
-    fun load(context: Context): BouquetData = data ?: synchronized(this) {
-        data ?: InflaterInputStream(context.resources.openRawResource(R.raw.bouquet)).use { input ->
+    fun load(context: Context, kind: Flowers): BouquetData = synchronized(this) {
+        loaded[kind]?.get() ?: InflaterInputStream(context.resources.openRawResource(kind.res)).use { input ->
             val buffer = ByteBuffer.wrap(input.readBytes())
             val magic = ByteArray(4).also(buffer::get)
             check(String(magic) == "BQT3")
@@ -367,7 +380,7 @@ private object BouquetSource {
             val sparks = List(buffer.char.code) { buffer.char.code to buffer.char.code }
             val n = atlasW * atlasH
             BouquetData(cols, rows, atlasW, atlasH, glyphs, leaves, grass, grassAmp, flowers, sparks, ByteArray(n).also(buffer::get), ByteArray(n * 3).also(buffer::get), ByteArray(n).also(buffer::get))
-        }.also { data = it }
+        }.also { loaded[kind] = java.lang.ref.SoftReference(it) }.also { last = it }
     }
 }
 
@@ -532,10 +545,14 @@ private class BouquetLayers(
 private fun dayColor(r: Int, g: Int, b: Int): Int {
     val hsl = FloatArray(3)
     ColorUtils.RGBToHSL(r, g, b, hsl)
-    hsl[1] = (hsl[1] * 1.5f).coerceAtMost(1f)
+    // Un blanc cassé a une forte saturation HSL : sans ce frein, il deviendrait jaune fluo une fois assombri.
+    hsl[1] = (hsl[1] * 1.5f).coerceAtMost(1f) * (1f - 0.65f * smoothstep(0.72f, 0.95f, hsl[2]))
     hsl[2] = 0.12f + 0.4f * hsl[2]
     return ColorUtils.HSLToColor(hsl)
 }
+
+/** Sur fond blanc, l'encre fait l'ombre : les creux prennent les caractères denses, les parties éclairées les plus légers. */
+private fun dayCode(code: Int) = if (code > RampSize) code else RampSize - (code - 1) * 7 / (RampSize - 1)
 
 private fun smoothstep(e0: Float, e1: Float, x: Float): Float {
     val t = ((x - e0) / (e1 - e0)).coerceIn(0f, 1f)
@@ -574,7 +591,7 @@ private fun buildLayers(data: BouquetData, style: BouquetStyle, maxWidth: Int, m
         val code = data.cells[i].toInt() and 0xFF
         orderPixels[i] = (data.order[i].toInt() and 0xFF) shl 24
         if (code == 0) continue
-        cellPixels[i] = code shl 24
+        cellPixels[i] = (if (style == BouquetStyle.NUIT) code else dayCode(code)) shl 24
         val r = data.rgb[i * 3].toInt() and 0xFF
         val g = data.rgb[i * 3 + 1].toInt() and 0xFF
         val b = data.rgb[i * 3 + 2].toInt() and 0xFF
@@ -740,14 +757,15 @@ private fun buildLayers(data: BouquetData, style: BouquetStyle, maxWidth: Int, m
 }
 
 @Composable
-fun Bouquet(style: BouquetStyle, progress: () -> Float, tick: () -> Int, vivid: Boolean, modifier: Modifier = Modifier, wilt: Float = 0f) {
+fun Bouquet(style: BouquetStyle, kind: Flowers, progress: () -> Float, tick: () -> Int, vivid: Boolean, modifier: Modifier = Modifier, wilt: Float = 0f) {
     val falls = remember(wilt) { PetalFalls(wilt) }
-    Bouquet(style, progress, tick, modifier, wilt = { wilt }, falls = falls, vivid = vivid)
+    Bouquet(style, kind, progress, tick, modifier, wilt = { wilt }, falls = falls, vivid = vivid)
 }
 
 @Composable
 private fun Bouquet(
     style: BouquetStyle,
+    kind: Flowers,
     progress: () -> Float,
     tick: () -> Int,
     modifier: Modifier,
@@ -763,8 +781,8 @@ private fun Bouquet(
     BoxWithConstraints(modifier) {
         val width = constraints.maxWidth
         val height = constraints.maxHeight
-        val layers by produceState<BouquetLayers?>(null, width, height, style, veil) {
-            value = withContext(Dispatchers.Default) { buildLayers(BouquetSource.load(context), style, width, height, veil) }
+        val layers by produceState<BouquetLayers?>(null, width, height, style, kind, veil) {
+            value = withContext(Dispatchers.Default) { buildLayers(BouquetSource.load(context, kind), style, width, height, veil) }
         }
         val current = layers ?: return@BoxWithConstraints
         val layerWidth = if (current.width < width) Modifier.width(with(density) { current.width.toDp() }) else Modifier.fillMaxWidth()
@@ -815,7 +833,7 @@ private class WakeState {
 private var shownWilt = 0f
 
 @Composable
-fun HomeBouquet(style: BouquetStyle, running: Boolean, wilt: Float, vivid: Boolean, demo: Int) {
+fun HomeBouquet(style: BouquetStyle, kind: Flowers, running: Boolean, wilt: Float, vivid: Boolean, demo: Int) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val scope = rememberCoroutineScope()
@@ -823,7 +841,7 @@ fun HomeBouquet(style: BouquetStyle, running: Boolean, wilt: Float, vivid: Boole
     var tick by remember { mutableIntStateOf(0) }
     var windClock by remember { mutableFloatStateOf(0f) }
     val wake = remember { WakeState() }
-    var shown by remember { mutableStateOf(style) }
+    var shown by remember { mutableStateOf(style to kind) }
     val level = remember { Animatable(shownWilt) }
     val falls = remember { PetalFalls(shownWilt) }
     var demoPlayed by remember { mutableIntStateOf(demo) }
@@ -851,9 +869,9 @@ fun HomeBouquet(style: BouquetStyle, running: Boolean, wilt: Float, vivid: Boole
         }
     }
 
-    LaunchedEffect(style) {
-        if (style != shown) {
-            shown = style
+    LaunchedEffect(style, kind) {
+        if (style to kind != shown) {
+            shown = style to kind
             growth.snapTo(0f)
             windClock = 0f
         }
@@ -922,6 +940,7 @@ fun HomeBouquet(style: BouquetStyle, running: Boolean, wilt: Float, vivid: Boole
     // Opaque cells and the veil are painted in style.background; the system wallpaper can be dimmed (e.g. Honor dark mode), so paint it ourselves.
     Bouquet(
         style,
+        kind,
         progress = { growth.value },
         tick = { tick },
         modifier = Modifier.fillMaxSize().background(style.background),

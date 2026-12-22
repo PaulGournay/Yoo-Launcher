@@ -2,6 +2,7 @@ package com.perso.launcher
 
 import android.text.format.DateFormat
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -23,6 +24,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
@@ -52,6 +54,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
@@ -222,7 +225,7 @@ private fun CurrentWallpaper(vm: LauncherViewModel, modifier: Modifier) {
     val file = theme.wallFile
     Box(modifier.background(if (vm.inkIsDark) Color(0xFFE4E4E4) else Color(0xFF2A2A2A))) {
         when {
-            garden != null -> Bouquet(garden, progress = { 1f }, tick = { 0 }, vivid = vm.wiltOn, modifier = Modifier.fillMaxSize().background(garden.background))
+            garden != null -> Bouquet(garden, vm.flowers, progress = { 1f }, tick = { 0 }, vivid = vm.wiltOn, modifier = Modifier.fillMaxSize().background(garden.background))
             wall != null -> WallpaperImage(wall, Modifier.fillMaxSize())
             file != null -> WallpaperImage(file, Modifier.fillMaxSize())
         }
@@ -329,6 +332,23 @@ fun MusicBackgroundPicker(vm: LauncherViewModel) {
     }
 }
 
+/** Les fleurs du jardin en vignettes, sur le fond de jour ou de nuit. */
+@Composable
+fun FlowersPicker(selected: Flowers?, style: BouquetStyle, onPick: (Flowers) -> Unit) {
+    val state = rememberLazyListState(((selected?.ordinal ?: 0) - 1).coerceAtLeast(0))
+    LazyRow(state = state, horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(end = 16.dp)) {
+        items(Flowers.entries) { kind ->
+            ChoiceTile(kind.label, kind == selected, { onPick(kind) }, 88.dp, 88.dp) {
+                Image(
+                    painterResource(if (style == BouquetStyle.NUIT) kind.night else kind.day),
+                    null,
+                    Modifier.fillMaxSize().background(style.background).padding(4.dp),
+                )
+            }
+        }
+    }
+}
+
 /** Trois états du jardin, du début de journée au seuil choisi. */
 @Composable
 fun WiltStages(vm: LauncherViewModel) {
@@ -342,7 +362,7 @@ fun WiltStages(vm: LauncherViewModel) {
                         .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp)),
                     contentAlignment = Alignment.BottomCenter,
                 ) {
-                    Bouquet(style, progress = { 1f }, tick = { 0 }, vivid = true, wilt = wilt, modifier = Modifier.fillMaxWidth().wrapContentSize(Alignment.BottomCenter, unbounded = true).fillMaxWidth().requiredHeight(190.dp))
+                    Bouquet(style, vm.flowers, progress = { 1f }, tick = { 0 }, vivid = true, wilt = wilt, modifier = Modifier.fillMaxWidth().wrapContentSize(Alignment.BottomCenter, unbounded = true).fillMaxWidth().requiredHeight(190.dp))
                 }
                 Text(label, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
             }

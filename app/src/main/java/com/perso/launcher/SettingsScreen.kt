@@ -409,9 +409,16 @@ private fun HomePage(vm: LauncherViewModel, onClose: () -> Unit, onEnableEvent: 
 @Composable
 private fun WiltSettings(vm: LauncherViewModel, onClose: () -> Unit) {
     val context = LocalContext.current
+    val style = vm.bouquet ?: if (vm.inkIsDark) BouquetStyle.JOUR else BouquetStyle.NUIT
+    SettingRow(
+        "Fleurs du jardin",
+        if (vm.bouquet == null) "Touche un bouquet pour l'afficher sur l'accueil" else vm.flowers.label,
+        icon = { drawFlower(it) },
+        below = { FlowersPicker(vm.flowers.takeIf { vm.bouquet != null }, style, vm::pickFlowers) },
+    )
     SettingRow(
         "Fleurs qui fanent",
-        if (vm.bouquet == null) "Choisis d'abord un thème Jardin pour voir l'effet" else "Quand tu passes trop de temps sur les réseaux",
+        if (vm.bouquet == null) "Choisis d'abord des fleurs pour voir l'effet" else "Quand tu passes trop de temps sur les réseaux",
         icon = { drawFlower(it) },
         trailing = { RowSwitch(checked = vm.wiltOn, onCheckedChange = { vm.updateWiltOn(it) }) },
     ) { vm.updateWiltOn(!vm.wiltOn) }
@@ -996,7 +1003,7 @@ fun ThemePreview(vm: LauncherViewModel, theme: Theme, modifier: Modifier = Modif
                     modifier = Modifier.align(Alignment.BottomCenter).padding(start = d(24f), end = d(24f), bottom = d(28f)),
                 )
             }
-            theme.garden?.let { Bouquet(it, progress = { 1f }, tick = { 0 }, vivid = vm.wiltOn, modifier = Modifier.fillMaxSize().background(it.background)) }
+            theme.garden?.let { Bouquet(it, theme.flowers, progress = { 1f }, tick = { 0 }, vivid = vm.wiltOn, modifier = Modifier.fillMaxSize().background(it.background)) }
             CompositionLocalProvider(LocalInk provides ink, LocalIconBadge provides theme.badge) {
                 ProvideTextStyle(LocalTextStyle.current.copy(fontFamily = listFamily(theme.font), color = ink)) {
                     Column(Modifier.fillMaxSize().padding(top = d(44f), end = d(58f))) {
@@ -1239,12 +1246,17 @@ private fun ColorTab(draft: Theme, onChange: (Theme) -> Unit) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun WallpaperTab(draft: Theme, file: File?, onChange: (Theme) -> Unit) {
-    Column {
+    Column(Modifier.verticalScroll(rememberScrollState())) {
         FlowRow(Modifier.padding(bottom = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(selected = draft.garden == null, onClick = { onChange(draft.copy(garden = null)) }, label = { Text("Sans jardin") })
             BouquetStyle.entries.forEach { style ->
                 FilterChip(selected = draft.garden == style, onClick = { onChange(draft.copy(garden = style)) }, label = { Text("Jardin ${style.label.lowercase()}") })
             }
+        }
+        // Le jardin a son propre fond et couvre l'image : on choisit donc soit des fleurs, soit un fond.
+        draft.garden?.let { style ->
+            FlowersPicker(draft.flowers, style) { onChange(draft.copy(flowers = it)) }
+            return@Column
         }
         Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             WallpaperChoice("Garder mon fond", draft.wallpaper == null && draft.wallpaperFile == null, { onChange(draft.copy(wallpaper = null, wallpaperFile = null)) }) {
