@@ -238,10 +238,7 @@ fun Home(vm: LauncherViewModel, covered: Boolean, onAppMenu: (AppEntry) -> Unit,
             }
             AnimatedVisibility(cloud, enter = fadeIn(tween(600)), exit = fadeOut(tween(600))) {
                 val running = cloud && !covered && !vm.touching && resumed.isAtLeast(Lifecycle.State.RESUMED)
-                when (vm.musicBackground) {
-                    MusicBackground.CLOUD -> MusicCloud(cloudArt, palette, running, dark)
-                    MusicBackground.FLOWING -> FlowingArtwork(cloudArt, running, dark)
-                }
+                MusicBackdrop(vm.musicBackground, cloudArt, palette, running, dark)
             }
             HomeLayers(vm, onAppMenu, onFolderMenu, onSettings, onWidgetMenu)
         }
@@ -768,10 +765,15 @@ private fun WideCell(content: @Composable () -> Unit) {
     Box(Modifier.width(IntrinsicSize.Max)) { content() }
 }
 
+/** Contenu d'exemple pour les aperçus des réglages, à la place de la musique, de l'événement et du mode dodo réels. */
+internal class WidgetDemo(val media: MediaInfo?, val event: EventInfo?, val sleeping: Boolean)
+
 @Composable
-private fun Widget(vm: LauncherViewModel, onWidgetMenu: () -> Unit, railInside: Boolean = true) {
-    val media = vm.media.takeIf { vm.showMedia && vm.mediaAccess }
-    val mediaShown = media != null && !vm.mediaDismissed
+internal fun Widget(vm: LauncherViewModel, onWidgetMenu: () -> Unit, railInside: Boolean = true, demo: WidgetDemo? = null) {
+    val media = if (demo != null) demo.media else vm.media.takeIf { vm.showMedia && vm.mediaAccess }
+    val mediaShown = media != null && (demo != null || !vm.mediaDismissed)
+    val sleeping = demo?.sleeping ?: vm.sleeping
+    val event = if (demo != null) demo.event else vm.event
     val density = LocalDensity.current
     val drag = Modifier.pointerInput(vm.movingWidget) {
         if (vm.movingWidget) detectVerticalDragGestures { change, dy ->
@@ -792,10 +794,10 @@ private fun Widget(vm: LauncherViewModel, onWidgetMenu: () -> Unit, railInside: 
             var clockInkTop by remember { mutableFloatStateOf(0f) }
             var dateGap by remember { mutableFloatStateOf(0f) }
             var eventGap by remember { mutableFloatStateOf(0f) }
-            val bottomGap = (if (vm.event != null) eventGap else dateGap) + 4f * density.density
+            val bottomGap = (if (event != null) eventGap else dateGap) + 4f * density.density
             val wants = remember { WidgetWants() }
             SideEffect {
-                if (!vm.sleeping) wants.sleep = 0f
+                if (!sleeping) wants.sleep = 0f
             }
             Layout(
                 content = {
@@ -806,17 +808,17 @@ private fun Widget(vm: LauncherViewModel, onWidgetMenu: () -> Unit, railInside: 
                                 onWant = { wants.clock = it }, onFit = { editing.report(WidgetPart.CLOCK, vm.clockSize, it) },
                             ) { clockInkTop = it.coerceAtLeast(0f) }
                         }
-                        if (vm.sleeping) Box(Modifier.onSizeChanged { wants.sleep = it.width.toFloat() }) { SleepLine(compact = true) }
+                        if (sleeping) Box(Modifier.onSizeChanged { wants.sleep = it.width.toFloat() }) { SleepLine(compact = true) }
                         Box(Modifier.framed(editing, WidgetPart.DATE, inset)) {
                             InfoLine(vm, onWidgetMenu, compact = true, onWant = { wants.date = it }, onFit = { editing.report(WidgetPart.DATE, vm.dateSize, it) }) { dateGap = it }
                         }
-                        vm.event?.let {
+                        event?.let {
                             Box(Modifier.framed(editing, WidgetPart.EVENT, inset)) {
                                 EventLine(vm, it, onWidgetMenu, compact = true, onFit = { r -> editing.report(WidgetPart.EVENT, vm.eventSize, r) }) { gap -> eventGap = gap }
                             }
                         }
                     }
-                    MediaSlot(vm, media, horizontal = true) {
+                    MediaSlot(vm, media, mediaShown, horizontal = true) {
                         // On large screens there is room for the horizontal card used below the clock.
                         if (railInside) CompactMediaCard(vm, it, onWidgetMenu, columnHeight, clockInkTop, bottomGap, editing)
                         else Box(Modifier.widthIn(max = WideMediaWidth)) { MediaCard(vm, it, onWidgetMenu, editing, boost = WideMediaBoost) }
@@ -880,13 +882,13 @@ private fun Widget(vm: LauncherViewModel, onWidgetMenu: () -> Unit, railInside: 
         } else {
             Column(if (railInside) Modifier.padding(end = RailTouchWidth + RailEdgeGap) else Modifier) {
                 Box(Modifier.framed(editing, WidgetPart.CLOCK, inset)) { Clock(vm, onWidgetMenu, scale = vm.clockSize, trim = false, onFit = { editing.report(WidgetPart.CLOCK, vm.clockSize, it) }) }
-                if (vm.sleeping) SleepLine(compact = false)
+                if (sleeping) SleepLine(compact = false)
                 Box(Modifier.framed(editing, WidgetPart.DATE, inset)) { InfoLine(vm, onWidgetMenu, compact = false, onFit = { editing.report(WidgetPart.DATE, vm.dateSize, it) }) }
-                vm.event?.let { Box(Modifier.framed(editing, WidgetPart.EVENT, inset)) { EventLine(vm, it, onWidgetMenu, compact = false, onFit = { r -> editing.report(WidgetPart.EVENT, vm.eventSize, r) }) } }
-                MediaSlot(vm, media, horizontal = false) { MediaCard(vm, it, onWidgetMenu, editing) }
+                event?.let { Box(Modifier.framed(editing, WidgetPart.EVENT, inset)) { EventLine(vm, it, onWidgetMenu, compact = false, onFit = { r -> editing.report(WidgetPart.EVENT, vm.eventSize, r) }) } }
+                MediaSlot(vm, media, mediaShown, horizontal = false) { MediaCard(vm, it, onWidgetMenu, editing) }
             }
         }
-        if (vm.player && vm.showMedia && !vm.mediaAccess) MediaAccessHint()
+        if (demo == null && vm.player && vm.showMedia && !vm.mediaAccess) MediaAccessHint()
     }
 }
 
@@ -1157,11 +1159,11 @@ private fun GapHandle(vm: LauncherViewModel, freePx: Int, modifier: Modifier) {
 }
 
 @Composable
-private fun MediaSlot(vm: LauncherViewModel, media: MediaInfo?, horizontal: Boolean, card: @Composable (MediaInfo) -> Unit) {
+private fun MediaSlot(vm: LauncherViewModel, media: MediaInfo?, visible: Boolean, horizontal: Boolean, card: @Composable (MediaInfo) -> Unit) {
     var last by remember { mutableStateOf(media) }
     if (media != null) last = media
     AnimatedVisibility(
-        visible = media != null && !vm.mediaDismissed,
+        visible = visible,
         enter = fadeIn(tween(250)) + if (horizontal) expandHorizontally(tween(250)) else expandVertically(tween(250)),
         exit = fadeOut(tween(150)) + if (horizontal) shrinkHorizontally(tween(200)) else shrinkVertically(tween(200)),
     ) {

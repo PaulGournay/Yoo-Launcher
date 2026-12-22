@@ -738,9 +738,9 @@ private fun buildLayers(data: BouquetData, style: BouquetStyle, maxWidth: Int, m
 }
 
 @Composable
-fun Bouquet(style: BouquetStyle, progress: () -> Float, tick: () -> Int, vivid: Boolean, modifier: Modifier = Modifier) {
-    val falls = remember { PetalFalls(0f) }
-    Bouquet(style, progress, tick, modifier, wilt = { 0f }, falls = falls, vivid = vivid)
+fun Bouquet(style: BouquetStyle, progress: () -> Float, tick: () -> Int, vivid: Boolean, modifier: Modifier = Modifier, wilt: Float = 0f) {
+    val falls = remember(wilt) { PetalFalls(wilt) }
+    Bouquet(style, progress, tick, modifier, wilt = { wilt }, falls = falls, vivid = vivid)
 }
 
 @Composable

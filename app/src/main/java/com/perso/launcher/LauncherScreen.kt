@@ -1615,11 +1615,7 @@ private fun WidgetSheet(vm: LauncherViewModel, onDone: () -> Unit, onEditFavorit
                     icon = glyph { drawLayout(it) },
                     trailing = null,
                     extra = {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            MediaPlacement.entries.forEach { p ->
-                                FilterChip(selected = vm.mediaPlacement == p, onClick = { vm.updateMediaPlacement(p) }, label = { Text(p.label) })
-                            }
-                        }
+                        MediaPlacementPicker(vm)
                     },
                 ) { }
                 if (!vm.mediaAccess) {
@@ -1661,17 +1657,4 @@ private fun RenameDialog(vm: LauncherViewModel, app: AppEntry, onDone: () -> Uni
 fun expandNotifications(context: Context) {
     val statusBar = context.getSystemService("statusbar")
     Class.forName("android.app.StatusBarManager").getMethod("expandNotificationsPanel").invoke(statusBar)
-}
-
-@Composable
-fun ClockStylePicker(vm: LauncherViewModel, modifier: Modifier = Modifier) {
-    Row(modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        ClockStyle.entries.forEach { style ->
-            FilterChip(
-                selected = vm.clockStyle == style,
-                onClick = { vm.updateClockStyle(style) },
-                label = { Text(style.label, fontFamily = clockFamily(style), fontWeight = clockWeight(style), fontSize = 18.sp) },
-            )
-        }
-    }
 }

@@ -45,6 +45,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.PageSize
 import androidx.compose.foundation.pager.rememberPagerState
@@ -145,6 +149,7 @@ private val InkSwatches = listOf(
 ).map { it.toInt() }
 
 private val HeaderHeight = 200.dp
+private val SubHeaderHeight = 112.dp
 private val ShortHeaderHeight = 96.dp
 private const val ShortScreenDp = 500
 private const val PreviewPhoneWidth = 400f
@@ -209,7 +214,7 @@ private fun SettingsPage(title: String, logo: LogoIntro?, paused: () -> Boolean,
     val collapseDistance = { (logoCenter - barHeight / 2f).coerceAtLeast(1f) }
     val collapse = { (scroll.value / collapseDistance()).coerceIn(0f, 1f) }
     val wide = LocalWide.current
-    val headerHeight = if (logo == null && wide && LocalConfiguration.current.screenHeightDp < ShortScreenDp) ShortHeaderHeight else HeaderHeight
+    val headerHeight = if (logo == null && wide && LocalConfiguration.current.screenHeightDp < ShortScreenDp) ShortHeaderHeight else if (logo == null) SubHeaderHeight else HeaderHeight
     Box(Modifier.fillMaxSize().statusBarsPadding()) {
         Column(
             Modifier
@@ -349,6 +354,11 @@ private fun SettingLabel(text: String) {
 private fun toast(context: android.content.Context, text: String) = Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
 
 @Composable
+private fun PagePreview(vm: LauncherViewModel, scene: PreviewScene) {
+    Box(Modifier.fillMaxWidth().padding(bottom = 16.dp), contentAlignment = Alignment.Center) { HomePreview(vm, scene, 232.dp, if (scene == PreviewScene.THEME) 300.dp else 200.dp) }
+}
+
+@Composable
 private fun MainPage(vm: LauncherViewModel, open: (Page) -> Unit) {
     SettingRow("Accueil", "Horloge, calendrier, batterie, widget", icon = { drawHouse(it) }) { open(Page.HOME) }
     SettingRow("Favoris", "Modifier, taille, pop-up, suggestions", icon = { drawStar(it) }) { open(Page.FAVORITES) }
@@ -361,6 +371,7 @@ private fun MainPage(vm: LauncherViewModel, open: (Page) -> Unit) {
 
 @Composable
 private fun HomePage(vm: LauncherViewModel, onClose: () -> Unit, onEnableEvent: () -> Unit) {
+    PagePreview(vm, PreviewScene.HOME)
     SettingRow("Style de l'horloge", icon = { drawClockFace(it) }, below = { ClockStylePicker(vm) })
     val eventOn = vm.showEvent && vm.hasCalendarPermission()
     SettingRow(
@@ -406,6 +417,7 @@ private fun WiltSettings(vm: LauncherViewModel, onClose: () -> Unit) {
                 valueRange = MIN_WILT_MINUTES.toFloat()..MAX_WILT_MINUTES.toFloat(),
                 steps = (MAX_WILT_MINUTES - MIN_WILT_MINUTES) / WILT_STEP_MINUTES - 1,
             )
+            WiltStages(vm)
         },
     )
     val count = vm.socialApps.size
@@ -425,7 +437,7 @@ private fun WiltSettings(vm: LauncherViewModel, onClose: () -> Unit) {
     }
 }
 
-private fun durationText(minutes: Int) = when {
+internal fun durationText(minutes: Int) = when {
     minutes < 60 -> "$minutes min"
     minutes % 60 == 0 -> "${minutes / 60} h"
     else -> "${minutes / 60} h ${"%02d".format(minutes % 60)}"
@@ -444,6 +456,7 @@ private fun DrawScope.drawFlower(color: Color) {
 @Composable
 private fun FavoritesPage(vm: LauncherViewModel, onClose: () -> Unit) {
     val context = LocalContext.current
+    PagePreview(vm, PreviewScene.FAVORITES)
     SettingRow("Modifier les favoris", icon = { drawStar(it) }) { onClose(); vm.editingFavorites = true }
     SettingRow("Taille des favoris", icon = { drawResize(it) }, below = { FavoriteSizes(vm) })
     SettingRow(
@@ -468,6 +481,7 @@ private fun FavoritesPage(vm: LauncherViewModel, onClose: () -> Unit) {
 @Composable
 private fun MusicPage(vm: LauncherViewModel, onClose: () -> Unit) {
     val context = LocalContext.current
+    if (vm.player || vm.musicApps.isNotEmpty()) PagePreview(vm, PreviewScene.MUSIC)
     if (vm.player) {
         if (!vm.mediaAccess) {
             SettingRow("Autoriser l'accès aux notifications", "Nécessaire au lecteur, au fond animé et aux notifs des favoris", icon = { drawInfo(it) }) {
@@ -486,11 +500,7 @@ private fun MusicPage(vm: LauncherViewModel, onClose: () -> Unit) {
                 "Par rapport à l'horloge",
                 icon = { drawLayout(it) },
                 below = {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        MediaPlacement.entries.forEach { p ->
-                            FilterChip(selected = vm.mediaPlacement == p, onClick = { vm.updateMediaPlacement(p) }, label = { Text(p.label) })
-                        }
-                    }
+                    MediaPlacementPicker(vm)
                 },
             )
         }
@@ -500,11 +510,7 @@ private fun MusicPage(vm: LauncherViewModel, onClose: () -> Unit) {
             icon = { drawWaves(it) },
             trailing = { Switch(checked = vm.musicCloud, onCheckedChange = { vm.updateMusicCloud(it) }) },
             below = if (!vm.musicCloud) null else ({
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    MusicBackground.entries.forEach { b ->
-                        FilterChip(selected = vm.musicBackground == b, onClick = { vm.updateMusicBackground(b) }, label = { Text(b.label) })
-                    }
-                }
+                MusicBackgroundPicker(vm)
             }),
         ) { vm.updateMusicCloud(!vm.musicCloud) }
     }
@@ -591,6 +597,7 @@ private fun SizeSlider(label: String, value: Float, limit: Float, onChange: (Flo
 @Composable
 private fun SleepPage(vm: LauncherViewModel) {
     var picking by remember { mutableStateOf<Boolean?>(null) }
+    SleepPreview(vm)
     SettingRow(
         "Mode dodo",
         "Accueil sombre, va dormir 😴",
@@ -701,6 +708,7 @@ private fun SystemPage(vm: LauncherViewModel, onBackup: () -> Unit) {
 @Composable
 private fun ThemesPage(vm: LauncherViewModel, open: (Page) -> Unit, onEdit: (Theme) -> Unit, onClose: () -> Unit) {
     val context = LocalContext.current
+    PagePreview(vm, PreviewScene.THEME)
     SettingRow("Modifier le thème actuel", "Affine ta configuration", icon = { drawPencil(it) }) { onEdit(vm.currentTheme()) }
     SettingRow("Thèmes prêts à l'emploi", "Choisis parmi les thèmes faits main en un seul appui", icon = { drawBrush(it) }) { open(Page.READY) }
     SettingRow("Mes thèmes", "Tes créations enregistrées", icon = { drawFolder(it) }) { open(Page.MINE) }
@@ -732,7 +740,7 @@ private fun ReadyThemesPage(vm: LauncherViewModel, onEdit: (Theme) -> Unit) {
     val config = LocalConfiguration.current
     val screenHeight = config.screenHeightDp * config.densityDpi / 160f / LocalDensity.current.density
     val side = LocalWide.current && config.screenWidthDp > config.screenHeightDp
-    val headerHeight = if (config.screenHeightDp < ShortScreenDp) ShortHeaderHeight else HeaderHeight
+    val headerHeight = if (config.screenHeightDp < ShortScreenDp) ShortHeaderHeight else SubHeaderHeight
     val previewHeight = if (side) (screenHeight - headerHeight.value - 80f).coerceIn(160f, 520f).dp else (screenHeight.roundToInt() - 520).coerceIn(280, 440).dp
     val page = previewHeight * 9f / 19f
     val previews = @Composable { modifier: Modifier ->
@@ -900,13 +908,13 @@ private fun decodeWallpaper(key: Any, targetWidth: Int, decode: (BitmapFactory.O
 }
 
 @Composable
-private fun WallpaperImage(wall: Wallpaper, modifier: Modifier, onDarkText: (Boolean) -> Unit = {}) {
+internal fun WallpaperImage(wall: Wallpaper, modifier: Modifier, onDarkText: (Boolean) -> Unit = {}) {
     val resources = LocalContext.current.resources
     WallpaperBitmap(wall.res, modifier, onDarkText) { BitmapFactory.decodeResource(resources, wall.res, it) }
 }
 
 @Composable
-private fun WallpaperImage(file: File, modifier: Modifier, onDarkText: (Boolean) -> Unit = {}) =
+internal fun WallpaperImage(file: File, modifier: Modifier, onDarkText: (Boolean) -> Unit = {}) =
     WallpaperBitmap(file.path, modifier, onDarkText) { BitmapFactory.decodeFile(file.path, it) }
 
 private val darkTextCache = java.util.concurrent.ConcurrentHashMap<Any, Boolean>()
@@ -1002,9 +1010,9 @@ fun ThemePreview(vm: LauncherViewModel, theme: Theme, modifier: Modifier = Modif
 }
 
 @Composable
-private fun PreviewClock(style: ClockStyle, ink: Color, availableWidth: Dp, size: (Float) -> TextUnit, modifier: Modifier) {
+internal fun PreviewClock(style: ClockStyle, ink: Color, availableWidth: Dp, size: (Float) -> TextUnit, modifier: Modifier) {
     val density = LocalDensity.current
-    val now = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
+    val now = nowText()
     val text = if (style == ClockStyle.RELIEF) now.replace(":", "") else now
     val base = when (style) {
         ClockStyle.RELIEF -> 104
@@ -1079,7 +1087,7 @@ private fun ThemeEditor(vm: LauncherViewModel, initial: Theme, onClose: () -> Un
             }
             Box(Modifier.fillMaxWidth().height(220.dp).padding(horizontal = 20.dp, vertical = 12.dp)) {
                 when (tab) {
-                    0 -> IconsTab(draft) { draft = it }
+                    0 -> IconsTab(vm, draft) { draft = it }
                     1 -> ClockTab(draft) { draft = it }
                     2 -> FontTab(draft) { draft = it }
                     3 -> ColorTab(draft) { draft = it }
@@ -1115,18 +1123,21 @@ private fun ThemeEditor(vm: LauncherViewModel, initial: Theme, onClose: () -> Un
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun IconsTab(draft: Theme, onChange: (Theme) -> Unit) {
+private fun IconsTab(vm: LauncherViewModel, draft: Theme, onChange: (Theme) -> Unit) {
     Column {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             IconStyle.entries.forEach { style ->
-                FilterChip(selected = draft.icons == style, onClick = { onChange(draft.copy(icons = style)) }, label = { Text(style.label) })
+                IconStyleTile(vm, style, draft.badge, draft.icons == style) { onChange(draft.copy(icons = style)) }
             }
         }
         Row(
             Modifier.fillMaxWidth().clickable { onChange(draft.copy(badge = !draft.badge)) }.padding(vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text("Pastilles", fontSize = 17.sp, modifier = Modifier.weight(1f))
+            Column(Modifier.weight(1f)) {
+                Text("Pastilles", fontSize = 17.sp)
+                Text("Un rond derrière chaque icône", fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
             Switch(checked = draft.badge, onCheckedChange = { onChange(draft.copy(badge = it)) })
         }
     }
@@ -1135,14 +1146,13 @@ private fun IconsTab(draft: Theme, onChange: (Theme) -> Unit) {
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ClockTab(draft: Theme, onChange: (Theme) -> Unit) {
-    FlowRow(Modifier.verticalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        ClockStyle.entries.forEach { style ->
-            FilterChip(
-                selected = draft.clock == style,
-                onClick = { onChange(draft.copy(clock = style)) },
-                label = { Text(style.label, fontFamily = clockFamily(style), fontWeight = clockWeight(style), fontSize = 18.sp) },
-            )
-        }
+    LazyVerticalGrid(
+        columns = GridCells.Adaptive(ClockTileWidth),
+        state = rememberLazyGridState(draft.clock.ordinal),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        items(ClockStyle.entries) { style -> ClockTile(style, draft.clock == style) { onChange(draft.copy(clock = style)) } }
     }
 }
 
