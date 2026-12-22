@@ -38,7 +38,7 @@
 
 ## Pourquoi Yoo ?
 
-🌸 **Un jardin qui te ressemble.** Sept bouquets au choix, dessinés en 3D puis convertis en caractères ASCII, qui éclosent en 32 étapes à chaque déverrouillage pendant que l'herbe ondule au vent. Aucun autre launcher n'a ça.
+🌸 **Un jardin qui te ressemble.** Quinze jardins au choix, dessinés en 3D puis convertis en caractères ASCII, qui éclosent en 32 étapes à chaque déverrouillage pendant que l'herbe ondule au vent. Aucun autre launcher n'a ça.
 
 🥀 **Un miroir de ton temps d'écran, sans chiffres.** Instagram, TikTok, YouTube, Snapchat… dès 15 minutes de réseaux dans la journée, les couleurs ternissent. À 2 heures, les têtes penchent et les pétales tombent dans l'herbe. Tu vois d'un coup d'œil où en est ta journée, sans appli de « bien-être » ni notification culpabilisante.
 
@@ -50,7 +50,9 @@
 
 ### 🌷 Le jardin
 - Bouquet de **fleurs en 3D rendues en ASCII**, en version jour (fond blanc) et nuit (fond noir)
-- **7 bouquets au choix** : lys, roses, tournesols, coquelicots, tulipes, marguerites, dahlias
+- **8 jardins composés**, où chaque plante a sa place : massifs (jardin de curé, avril, fin d'été, jardin blanc), prairies (bord de champ, prairie pastel) et décors (muret fleuri, terrasse)
+- **7 bouquets d'une seule fleur** : lys, roses, tournesols, coquelicots, tulipes, marguerites, dahlias
+- **Horloge de fleurs** : chaque espèce s'ouvre et se ferme à son heure, avec un bouton pour voir 24 heures en 12 secondes
 - **Éclosion animée** à chaque déverrouillage, herbe qui ondule au vent
 - **Fleurs qui fanent** avec ton temps sur les réseaux : seuil réglable de 30 min à 4 h, liste d'applis modifiable, retour à zéro chaque nuit
 - Couleurs **plus vives** les jours où tu ne scrolles pas
@@ -92,7 +94,7 @@ Le lecteur et le fond animé sont réservés à la version complète.
 - **Dossiers**, applis renommées, applis masquées
 
 ### 🎨 Les thèmes
-- **16 thèmes prêts** : Jardin jour, Jardin nuit, Roses, Tournesols, Coquelicots, Tulipes, Marguerites, Dahlias, Papier, Nuit, Aube, Sable, Océan, Rétro, Blanc, Noir
+- **20 thèmes prêts** : Jardin jour, Jardin nuit, Jardin de curé, Jardin blanc, Bord de champ, Muret fleuri, Roses, Tournesols, Coquelicots, Tulipes, Marguerites, Dahlias, Papier, Nuit, Aube, Sable, Océan, Rétro, Blanc, Noir
 - **Éditeur avec aperçu en direct** : horloge, police, couleur, icônes, fond
 - **Mes thèmes** pour garder tes créations, **historique** pour revenir au thème d'avant en un appui
 - Icônes en couleur, au trait ou masquées, et **packs d'icônes**

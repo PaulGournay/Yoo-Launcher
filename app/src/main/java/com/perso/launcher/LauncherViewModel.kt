@@ -261,6 +261,8 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     private var socialRemoved by mutableStateOf(prefs.socialRemoved)
     var socialMillis by mutableStateOf(0L); private set
     var wiltDemo by mutableStateOf(0); private set
+    var flowerClock by mutableStateOf(prefs.flowerClock); private set
+    var dayDemo by mutableStateOf(0); private set
     var editingSocialApps by mutableStateOf(false)
     val largeScreen = app.resources.configuration.smallestScreenWidthDp >= LARGE_SCREEN_DP
     private val homeRotates get() = largeScreen || allowRotation
@@ -620,6 +622,7 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
         sleepApps = prefs.sleepApps
         allowRotation = prefs.allowRotation
         wiltOn = prefs.wiltOn
+        flowerClock = prefs.flowerClock
         wiltMinutes = prefs.wiltMinutes
         socialKeys = prefs.socialApps
         socialRemoved = prefs.socialRemoved
@@ -1199,6 +1202,8 @@ class LauncherViewModel(app: Application) : AndroidViewModel(app) {
     fun updateWiltOn(v: Boolean) { wiltOn = v; prefs.wiltOn = v; refreshSocialTime() }
     fun updateWiltMinutes(v: Int) { wiltMinutes = v; prefs.wiltMinutes = v }
     fun playWiltDemo() { wiltDemo++ }
+    fun updateFlowerClock(v: Boolean) { flowerClock = v; prefs.flowerClock = v }
+    fun playDayDemo() { dayDemo++ }
 
     fun toggleSocialApp(key: String) {
         if (socialApps.any { it.key == key }) {

@@ -1,13 +1,14 @@
 A minimalist Android launcher, with a real living garden in the background. The more you scroll on social media, the more your flowers wilt. Every night, they grow back.
 
 <b>Why Yoo?</b>
-• A garden that looks like you: seven bouquets to choose from, drawn in 3D then converted into ASCII characters, blooming in 32 steps every time you unlock while the grass sways in the wind.
+• A garden that looks like you: fifteen gardens to choose from, drawn in 3D then converted into ASCII characters, blooming in 32 steps every time you unlock while the grass sways in the wind.
 • A mirror of your screen time, without numbers: after 15 minutes of social media in a day, the colors fade. At 2 hours, the heads droop and the petals fall into the grass.
 • Nothing superfluous: a clock, your calendar, your music, your favorites, a letter bar.
 • Nothing leaves your phone: no account, no ads, no internet permission.
 
 <b>The garden</b>
-• Lilies, roses, sunflowers, poppies, tulips, daisies or dahlias, in 3D rendered as ASCII, in day and night versions
+• 8 composed gardens (borders, meadows, scenes) and 7 single-flower bouquets, in 3D rendered as ASCII, in day and night versions
+• Flower clock: each species opens and closes at its own hour
 • Animated blooming at every unlock, grass swaying in the wind
 • Flowers that wilt with your time on social media: threshold adjustable from 30 min to 4 h, editable app list, reset every night
 • Brighter colors on days when you don't scroll
@@ -36,7 +37,7 @@ A minimalist Android launcher, with a real living garden in the background. The 
 • Folders, renamed apps, hidden apps
 
 <b>Themes</b>
-• 16 ready-made themes and an editor with live preview
+• 20 ready-made themes and an editor with live preview
 • My themes and history to go back to the previous theme
 • Icons in color, outlined or hidden, and icon packs
 • Only the home screen wallpaper changes: your lock screen stays as it is

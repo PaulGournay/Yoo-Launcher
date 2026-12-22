@@ -1,5 +1,9 @@
 package com.perso.launcher
 
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.runtime.key
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.horizontalScroll
 import android.text.format.DateFormat
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -29,6 +33,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ProvideTextStyle
@@ -332,38 +337,71 @@ fun MusicBackgroundPicker(vm: LauncherViewModel) {
     }
 }
 
-/** Les fleurs du jardin en vignettes, sur le fond de jour ou de nuit. */
+/** Les jardins en vignettes, rangés par façon de planter, sur le fond de jour ou de nuit. */
 @Composable
 fun FlowersPicker(selected: Flowers?, style: BouquetStyle, onPick: (Flowers) -> Unit) {
-    val state = rememberLazyListState(((selected?.ordinal ?: 0) - 1).coerceAtLeast(0))
-    LazyRow(state = state, horizontalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(end = 16.dp)) {
-        items(Flowers.entries) { kind ->
-            ChoiceTile(kind.label, kind == selected, { onPick(kind) }, 88.dp, 88.dp) {
-                Image(
-                    painterResource(if (style == BouquetStyle.NUIT) kind.night else kind.day),
-                    null,
-                    Modifier.fillMaxSize().background(style.background).padding(4.dp),
-                )
+    var kind by remember { mutableStateOf(selected?.kind ?: GardenKind.MASSIFS) }
+    Column {
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            GardenKind.entries.forEach { k -> FilterChip(selected = kind == k, onClick = { kind = k }, label = { Text(k.label) }) }
+        }
+        val choices = Flowers.entries.filter { it.kind == kind }
+        key(kind) {
+            LazyRow(
+                state = rememberLazyListState((choices.indexOf(selected) - 1).coerceAtLeast(0)),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                contentPadding = PaddingValues(end = 16.dp),
+            ) {
+                items(choices) { flowers ->
+                    val tall = kind != GardenKind.BOUQUETS
+                    ChoiceTile(flowers.label, flowers == selected, { onPick(flowers) }, if (tall) 104.dp else 88.dp, if (tall) 130.dp else 88.dp) {
+                        Image(
+                            painterResource(if (style == BouquetStyle.NUIT) flowers.night else flowers.day),
+                            null,
+                            Modifier.fillMaxSize().background(style.background).padding(if (tall) 0.dp else 4.dp),
+                            alignment = Alignment.BottomCenter,
+                            contentScale = if (tall) ContentScale.Crop else ContentScale.Fit,
+                        )
+                    }
+                }
             }
         }
+    }
+}
+
+/** Le jardin choisi le matin, l'après-midi et la nuit, avec l'horloge de fleurs. */
+@Composable
+fun FlowerHours(vm: LauncherViewModel) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf(7, 14, 23).forEach { h ->
+            Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
+                GardenPeek(vm, wilt = 0f, hour = h.toFloat(), height = 136.dp)
+                Text("$h h", fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun GardenPeek(vm: LauncherViewModel, wilt: Float, hour: Float = Float.NaN, height: Dp = 110.dp) {
+    val style = vm.bouquet ?: BouquetStyle.NUIT
+    Box(
+        Modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(14.dp)).background(style.background)
+            .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp)),
+        contentAlignment = Alignment.BottomCenter,
+    ) {
+        Bouquet(style, vm.flowers, progress = { 1f }, tick = { 0 }, vivid = true, wilt = wilt, hour = hour, modifier = Modifier.fillMaxWidth().wrapContentSize(Alignment.BottomCenter, unbounded = true).fillMaxWidth().requiredHeight(190.dp))
     }
 }
 
 /** Trois états du jardin, du début de journée au seuil choisi. */
 @Composable
 fun WiltStages(vm: LauncherViewModel) {
-    val style = vm.bouquet ?: BouquetStyle.NUIT
     val stages = listOf("15 min" to 0f, durationText((FRESH_MINUTES + vm.wiltMinutes) / 2 / 5 * 5) to 0.5f, durationText(vm.wiltMinutes) to 1f)
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         stages.forEach { (label, wilt) ->
             Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
-                Box(
-                    Modifier.fillMaxWidth().height(110.dp).clip(RoundedCornerShape(14.dp)).background(style.background)
-                        .border(1.dp, MaterialTheme.colorScheme.outlineVariant, RoundedCornerShape(14.dp)),
-                    contentAlignment = Alignment.BottomCenter,
-                ) {
-                    Bouquet(style, vm.flowers, progress = { 1f }, tick = { 0 }, vivid = true, wilt = wilt, modifier = Modifier.fillMaxWidth().wrapContentSize(Alignment.BottomCenter, unbounded = true).fillMaxWidth().requiredHeight(190.dp))
-                }
+                GardenPeek(vm, wilt)
                 Text(label, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 6.dp))
             }
         }

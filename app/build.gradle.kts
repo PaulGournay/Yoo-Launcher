@@ -16,8 +16,8 @@ android {
         applicationId = "com.perso.launcher"
         minSdk = 33
         targetSdk = 35
-        versionCode = 22
-        versionName = "0.8.8"
+        versionCode = 23
+        versionName = "0.8.9"
     }
 
     signingConfigs {

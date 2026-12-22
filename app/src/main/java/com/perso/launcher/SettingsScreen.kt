@@ -162,6 +162,8 @@ private const val PreviewPhoneWidth = 400f
 private val PinyonScript = FontFamily(Font(R.font.pinyon_script))
 private val PillThreshold = 120.dp
 private val LogoBarHeight = 44.dp
+/** Place de la flèche retour, gardée des deux côtés pour que le titre reste centré. */
+private val BackButtonSpace = 76.dp
 private const val LogoMinScale = 0.345f
 
 @Composable
@@ -272,7 +274,7 @@ private fun SettingsPage(title: String, logo: LogoIntro?, paused: () -> Boolean,
                         textAlign = TextAlign.Center,
                         modifier = Modifier
                             .semantics { heading() }
-                            .padding(horizontal = 32.dp)
+                            .padding(horizontal = if (logo == null) BackButtonSpace else 32.dp)
                             .then(
                                 if (logo == null) Modifier else Modifier.graphicsLayer {
                                     val t = logo.title.value
@@ -297,7 +299,7 @@ private fun SettingsPage(title: String, logo: LogoIntro?, paused: () -> Boolean,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
-                    .padding(horizontal = 24.dp)
+                    .padding(horizontal = BackButtonSpace)
                     .shadow(6.dp, CircleShape)
                     .clip(CircleShape)
                     .background(MaterialTheme.colorScheme.surfaceContainerHigh)
@@ -416,6 +418,16 @@ private fun WiltSettings(vm: LauncherViewModel, onClose: () -> Unit) {
         icon = { drawFlower(it) },
         below = { FlowersPicker(vm.flowers.takeIf { vm.bouquet != null }, style, vm::pickFlowers) },
     )
+    SettingRow(
+        "Horloge de fleurs",
+        if (vm.bouquet == null) "Choisis d'abord des fleurs pour voir l'effet" else "Chaque fleur s'ouvre et se ferme à son heure : coquelicots le matin, lys le soir",
+        icon = { drawClockFace(it) },
+        trailing = { RowSwitch(checked = vm.flowerClock, onCheckedChange = { vm.updateFlowerClock(it) }) },
+        below = if (vm.flowerClock) ({ FlowerHours(vm) }) else null,
+    ) { vm.updateFlowerClock(!vm.flowerClock) }
+    if (vm.flowerClock && vm.bouquet != null) {
+        SettingRow("Voir la journée", "24 heures de jardin en 12 secondes", icon = { drawPlay(it) }) { onClose(); vm.closeDrawer(); vm.pinnedLetter = null; vm.playDayDemo() }
+    }
     SettingRow(
         "Fleurs qui fanent",
         if (vm.bouquet == null) "Choisis d'abord des fleurs pour voir l'effet" else "Quand tu passes trop de temps sur les réseaux",

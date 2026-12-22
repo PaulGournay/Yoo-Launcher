@@ -1,5 +1,13 @@
 package com.perso.launcher
 
+import kotlinx.coroutines.NonCancellable
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.dp
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.material3.Text
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -66,8 +74,11 @@ enum class BouquetStyle(val label: String, val background: Color, val strength: 
     JOUR("Jour", Color(0xFFFFFFFF), 1f, floatArrayOf(0.52f, 0.37f, 0.22f, 0.15f), floatArrayOf(0.8f, 1f, 0.8f, 0.5f)),
 }
 
+/** Façons de planter le jardin, pour les ranger dans le menu. */
+enum class GardenKind(val label: String) { MASSIFS("Massifs"), PRAIRIES("Prairies"), DECORS("Décors"), BOUQUETS("Bouquets") }
+
 /** Les fleurs du jardin : un fichier par bouquet, écrit par tools/bouquet, et une vignette de jour et de nuit pour le choix. */
-enum class Flowers(val label: String, val res: Int, val night: Int, val day: Int) {
+enum class Flowers(val label: String, val res: Int, val night: Int, val day: Int, val kind: GardenKind = GardenKind.BOUQUETS) {
     LYS("Lys", R.raw.bouquet, R.drawable.flower_lys_night, R.drawable.flower_lys_day),
     ROSES("Roses", R.raw.bouquet_roses, R.drawable.flower_roses_night, R.drawable.flower_roses_day),
     TOURNESOLS("Tournesols", R.raw.bouquet_tournesols, R.drawable.flower_tournesols_night, R.drawable.flower_tournesols_day),
@@ -75,6 +86,14 @@ enum class Flowers(val label: String, val res: Int, val night: Int, val day: Int
     TULIPES("Tulipes", R.raw.bouquet_tulipes, R.drawable.flower_tulipes_night, R.drawable.flower_tulipes_day),
     MARGUERITES("Marguerites", R.raw.bouquet_marguerites, R.drawable.flower_marguerites_night, R.drawable.flower_marguerites_day),
     DAHLIAS("Dahlias", R.raw.bouquet_dahlias, R.drawable.flower_dahlias_night, R.drawable.flower_dahlias_day),
+    CURE("Jardin de curé", R.raw.bouquet_cure, R.drawable.flower_cure_night, R.drawable.flower_cure_day, GardenKind.MASSIFS),
+    AVRIL("Avril", R.raw.bouquet_avril, R.drawable.flower_avril_night, R.drawable.flower_avril_day, GardenKind.MASSIFS),
+    FIN_ETE("Fin d'été", R.raw.bouquet_ete, R.drawable.flower_ete_night, R.drawable.flower_ete_day, GardenKind.MASSIFS),
+    BLANC("Jardin blanc", R.raw.bouquet_blanc, R.drawable.flower_blanc_night, R.drawable.flower_blanc_day, GardenKind.MASSIFS),
+    CHAMP("Bord de champ", R.raw.bouquet_champ, R.drawable.flower_champ_night, R.drawable.flower_champ_day, GardenKind.PRAIRIES),
+    PASTEL("Prairie pastel", R.raw.bouquet_pastel, R.drawable.flower_pastel_night, R.drawable.flower_pastel_day, GardenKind.PRAIRIES),
+    MURET("Muret fleuri", R.raw.bouquet_muret, R.drawable.flower_muret_night, R.drawable.flower_muret_day, GardenKind.DECORS),
+    TERRASSE("Terrasse", R.raw.bouquet_terrasse, R.drawable.flower_terrasse_night, R.drawable.flower_terrasse_day, GardenKind.DECORS),
 }
 
 private const val GrowMillis = 3000
@@ -95,6 +114,8 @@ private const val WiltMillis = 2000
 private const val DemoWiltMillis = 2600
 private const val DemoHoldMillis = 800L
 private const val DemoBackMillis = 2500
+private const val DayDemoMillis = 12_000
+private const val FlowerMoveHours = 1.5f
 
 private fun commonShader(n: Int) = """
     uniform shader glyphs;
@@ -247,6 +268,7 @@ private fun commonShader(n: Int) = """
 private fun bouquetShader(n: Int) = commonShader(n) + """
     uniform float4 stemSprite[$n];
     uniform float2 stemAtlas[$n];
+    uniform float stone[$n];
     uniform float4 leaves;
     uniform float2 leavesAtlas;
     uniform float sparkle;
@@ -263,9 +285,10 @@ private fun bouquetShader(n: Int) = commonShader(n) + """
             if (m < 0.5) break;
             float bit = mod(m, 2.0);
             m = floor(m * 0.5);
-            if (bit > 0.5) acc = over(tap(p, stemSprite[i], stemAtlas[i], 0.0, wilt.w), acc);
+            // Le décor (muret) reste en retrait et ne fane pas ; chaque plante cache ce qui est derrière elle.
+            if (bit > 0.5) acc = over(tap(p, stemSprite[i], stemAtlas[i], 1.0, wilt.w * (1.0 - stone[i])) * half(1.0 - 0.45 * stone[i]), acc);
         }
-        acc = over(tap(p, leaves, leavesAtlas, 0.0, wilt.w), acc);
+        acc = over(tap(p, leaves, leavesAtlas, 1.0, wilt.w), acc);
         acc = heads(p, mq, acc);
         float seed = maskByte(float2(mq.x + 4.0 * maskWidth, mq.y));
         if (seed > 0.5 && sparkle > 0.0) {
@@ -330,7 +353,16 @@ private fun grassShader(n: Int) = commonShader(n) + """
 
 private class Sprite(val gx: Int, val gy: Int, val w: Int, val h: Int, val ax: Int, val ay: Int)
 
-private class Flower(val head: Sprite, val stages: Int, val perRow: Int, val stem: Sprite, val start: Float, val end: Float)
+private class Flower(val head: Sprite, val stages: Int, val perRow: Int, val stem: Sprite, val start: Float, val end: Float, val droop: Float, val opens: Float, val closes: Float, val shut: Float, val decor: Boolean) {
+    /** Part d'ouverture à l'heure [hour] ; NaN : horloge de fleurs coupée. */
+    fun openAt(hour: Float): Float {
+        if (hour.isNaN() || shut >= 1f) return 1f
+        val length = (closes - opens).mod(24f)
+        val since = (hour - opens).mod(24f)
+        val open = if (since >= length) 0f else smoothstep(0f, FlowerMoveHours, since) * (1f - smoothstep(length - FlowerMoveHours, length, since))
+        return shut + (1f - shut) * open
+    }
+}
 
 private class BouquetData(
     val cols: Int,
@@ -372,9 +404,8 @@ private object BouquetSource {
                 val head = buffer.sprite()
                 val stages = buffer.get().toInt() and 0xFF
                 val perRow = buffer.get().toInt() and 0xFF
-                Flower(head, stages, perRow, buffer.sprite(), buffer.float, buffer.float).also {
-                    // baseRow, attachRow and the flower wind parameters are no longer used.
-                    buffer.position(buffer.position() + 6 * 4)
+                Flower(head, stages, perRow, buffer.sprite(), buffer.float, buffer.float, buffer.float, buffer.float, buffer.float, buffer.float, buffer.float > 0f).also {
+                    buffer.position(buffer.position() + 4)
                 }
             }
             val sparks = List(buffer.char.code) { buffer.char.code to buffer.char.code }
@@ -525,10 +556,10 @@ private class BouquetLayers(
         shader.setFloatUniform("petal", petal)
     }
 
-    fun updateHeads(p: Float) {
+    fun updateHeads(p: Float, hour: Float) {
         for (i in flowers.indices) {
             val f = flowers[i]
-            val stage = (-1f + f.stages * (p - f.start) / (f.end - f.start)).coerceAtMost(f.stages - 1f)
+            val stage = (-1f + f.stages * (p - f.start) / (f.end - f.start)).coerceAtMost((f.stages - 1f) * f.openAt(hour))
             val s0 = max(stage, 0f).toInt()
             val s1 = min(s0 + 1, f.stages - 1)
             val head = f.head
@@ -547,7 +578,9 @@ private fun dayColor(r: Int, g: Int, b: Int): Int {
     ColorUtils.RGBToHSL(r, g, b, hsl)
     // Un blanc cassé a une forte saturation HSL : sans ce frein, il deviendrait jaune fluo une fois assombri.
     hsl[1] = (hsl[1] * 1.5f).coerceAtMost(1f) * (1f - 0.65f * smoothstep(0.72f, 0.95f, hsl[2]))
-    hsl[2] = 0.12f + 0.4f * hsl[2]
+    // Les pétales blancs restent pâles sur le fond blanc : seuls leurs creux se dessinent en gris.
+    val white = smoothstep(0.6f, 0.92f, hsl[2]) * (1f - (maxOf(r, g, b) - minOf(r, g, b)) / 70f).coerceAtLeast(0f)
+    hsl[2] = 0.12f + 0.4f * hsl[2] + 0.24f * white
     return ColorUtils.HSLToColor(hsl)
 }
 
@@ -677,9 +710,9 @@ private fun buildLayers(data: BouquetData, style: BouquetStyle, maxWidth: Int, m
             x = topX * cellW,
             y = topY * cellH,
             side = if (topX < cols * 0.6f) -1f else 1f,
-            angle = Math.toRadians(((if (bud) 95f else 28f) + 25f * hash(i + 1.3f)).toDouble()).toFloat(),
-            squash = if (bud) 0f else 0.42f,
-            sink = (if (bud) 1.5f else 0.22f * head.h) * cellH,
+            angle = Math.toRadians((((if (bud) 95f else 28f) + 25f * hash(i + 1.3f)) * f.droop).toDouble()).toFloat(),
+            squash = if (bud) 0f else 0.42f * f.droop,
+            sink = (if (bud) 1.5f else 0.22f * head.h * f.droop) * cellH,
             start = 0.12f + 0.3f * hash(i + 7.1f),
             box = floatArrayOf(head.gx * cellW, head.gy * cellH, (head.gx + head.w) * cellW, (head.gy + head.h) * cellH),
         )
@@ -726,6 +759,7 @@ private fun buildLayers(data: BouquetData, style: BouquetStyle, maxWidth: Int, m
     val bouquet = RuntimeShader(bouquetShader(n)).common().apply {
         setFloatUniform("stemSprite", stemSprite)
         setFloatUniform("stemAtlas", stemAtlas)
+        setFloatUniform("stone", FloatArray(n) { if (data.flowers[it].decor && data.flowers[it].stages == 1) 1f else 0f })
         setFloatUniform("leaves", data.leaves.uniform())
         setFloatUniform("leavesAtlas", data.leaves.ax.toFloat(), data.leaves.ay.toFloat())
         setFloatUniform("sparkGlyph", data.glyphs.length.toFloat())
@@ -757,9 +791,9 @@ private fun buildLayers(data: BouquetData, style: BouquetStyle, maxWidth: Int, m
 }
 
 @Composable
-fun Bouquet(style: BouquetStyle, kind: Flowers, progress: () -> Float, tick: () -> Int, vivid: Boolean, modifier: Modifier = Modifier, wilt: Float = 0f) {
+fun Bouquet(style: BouquetStyle, kind: Flowers, progress: () -> Float, tick: () -> Int, vivid: Boolean, modifier: Modifier = Modifier, wilt: Float = 0f, hour: Float = Float.NaN) {
     val falls = remember(wilt) { PetalFalls(wilt) }
-    Bouquet(style, kind, progress, tick, modifier, wilt = { wilt }, falls = falls, vivid = vivid)
+    Bouquet(style, kind, progress, tick, modifier, wilt = { wilt }, falls = falls, vivid = vivid, hour = { hour })
 }
 
 @Composable
@@ -773,6 +807,7 @@ private fun Bouquet(
     falls: PetalFalls,
     vivid: Boolean,
     wind: () -> Float = { 0f },
+    hour: () -> Float = { Float.NaN },
     veil: Boolean = true,
 ) {
     val toneMix = if (vivid) style.toneMix else floatArrayOf(0f, 1f, style.toneMix[2], style.toneMix[3])
@@ -791,7 +826,7 @@ private fun Bouquet(
                 val p = progress()
                 val w = wilt()
                 falls.frame
-                current.updateHeads(p)
+                current.updateHeads(p, hour())
                 current.updateWilt(w, p, falls)
                 current.applyWilt(current.bouquet, toneMix)
                 current.bouquet.setFloatUniform("headAtlas", current.headAtlas)
@@ -805,7 +840,7 @@ private fun Bouquet(
                 val p = progress()
                 val w = wind()
                 falls.frame
-                current.updateHeads(p)
+                current.updateHeads(p, hour())
                 current.updateWilt(wilt(), p, falls)
                 current.applyWilt(current.grass, toneMix)
                 current.grass.setFloatUniform("headAtlas", current.headAtlas)
@@ -832,8 +867,10 @@ private class WakeState {
 
 private var shownWilt = 0f
 
+private fun hourNow() = java.time.LocalTime.now().let { it.hour + it.minute / 60f }
+
 @Composable
-fun HomeBouquet(style: BouquetStyle, kind: Flowers, running: Boolean, wilt: Float, vivid: Boolean, demo: Int) {
+fun HomeBouquet(style: BouquetStyle, kind: Flowers, running: Boolean, wilt: Float, vivid: Boolean, demo: Int, clock: Boolean, dayDemo: Int) {
     val context = LocalContext.current
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     val scope = rememberCoroutineScope()
@@ -845,6 +882,10 @@ fun HomeBouquet(style: BouquetStyle, kind: Flowers, running: Boolean, wilt: Floa
     val level = remember { Animatable(shownWilt) }
     val falls = remember { PetalFalls(shownWilt) }
     var demoPlayed by remember { mutableIntStateOf(demo) }
+    var hour by remember { mutableFloatStateOf(hourNow()) }
+    var dayPlayed by remember { mutableIntStateOf(dayDemo) }
+    // Heures écoulées dans la journée accélérée ; négatif quand elle ne tourne pas.
+    val day = remember { Animatable(-1f) }
 
     DisposableEffect(context, lifecycle) {
         val receiver = object : BroadcastReceiver() {
@@ -922,6 +963,25 @@ fun HomeBouquet(style: BouquetStyle, kind: Flowers, running: Boolean, wilt: Floa
         }
     }
 
+    LaunchedEffect(running, clock) {
+        while (running && clock) {
+            hour = hourNow()
+            delay(60_000)
+        }
+    }
+
+    LaunchedEffect(running, dayDemo) {
+        if (!running || dayDemo == dayPlayed) return@LaunchedEffect
+        dayPlayed = dayDemo
+        try {
+            snapshotFlow { growth.value >= 1f }.first { it }
+            day.snapTo(0f)
+            day.animateTo(24f, tween(DayDemoMillis, easing = LinearEasing))
+        } finally {
+            withContext(NonCancellable) { day.snapTo(-1f) }
+        }
+    }
+
     LaunchedEffect(running, wilt, demo) {
         if (!running) return@LaunchedEffect
         if (demo != demoPlayed) {
@@ -948,5 +1008,17 @@ fun HomeBouquet(style: BouquetStyle, kind: Flowers, running: Boolean, wilt: Floa
         falls = falls,
         vivid = vivid,
         wind = { windClock },
+        hour = { if (day.value >= 0f) hour + day.value else if (clock) hour else Float.NaN },
     )
+    val demoHour by remember { derivedStateOf { if (day.value >= 0f) floor(hour + day.value).toInt() % 24 else -1 } }
+    if (demoHour >= 0) {
+        Box(Modifier.fillMaxSize().navigationBarsPadding().padding(bottom = 24.dp), contentAlignment = Alignment.BottomCenter) {
+            Text(
+                "$demoHour h",
+                color = style.background,
+                fontSize = 18.sp,
+                modifier = Modifier.background(if (style == BouquetStyle.NUIT) Color.White else Color.Black, CircleShape).padding(horizontal = 18.dp, vertical = 8.dp),
+            )
+        }
+    }
 }

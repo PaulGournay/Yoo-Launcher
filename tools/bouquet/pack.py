@@ -19,7 +19,7 @@ def skyline(items):
     return pos, int(sky.max())
 
 
-def pack(leaves, grass, flowers, sparks, COLS, ROWS, path):
+def pack(leaves, grass, flowers, sparks, COLS, ROWS, decor, path):
     best = None
     for cap in (8, 11, 16, 32):
         for fl in flowers:
@@ -61,7 +61,7 @@ def pack(leaves, grass, flowers, sparks, COLS, ROWS, path):
     blob += sprite(leaves, 'leaves') + sprite(grass, 'grass') + struct.pack('>f', 1.4) + struct.pack('>B', len(flowers))
     for i, fl in enumerate(flowers):
         blob += sprite(fl['head'], ('head', i)) + struct.pack('>BB', fl['n'], fl['perRow']) + sprite(fl['stem'], ('stem', i))
-        blob += struct.pack('>8f', fl['start'], fl['end'], fl['baseRow'], fl['attachRow'], fl['amp'], fl['delay'], fl['phase'], fl['period'])
+        blob += struct.pack('>8f', fl['start'], fl['end'], fl['droop'], *fl['clock'], decor, 0)
     blob += struct.pack('>H', len(sparks)) + b''.join(struct.pack('>HH', c, r) for c, r in sparks)
     blob += idx.tobytes() + rgb.tobytes() + od.tobytes()
     z = zlib.compress(blob, 9)

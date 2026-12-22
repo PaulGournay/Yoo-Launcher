@@ -210,6 +210,10 @@ class Prefs(context: Context) {
         get() = sp.getBoolean("allowRotation", false)
         set(v) = sp.edit { putBoolean("allowRotation", v) }
 
+    var flowerClock: Boolean
+        get() = sp.getBoolean("flowerClock", false)
+        set(v) = sp.edit { putBoolean("flowerClock", v) }
+
     var wiltOn: Boolean
         get() = sp.getBoolean("wiltOn", true)
         set(v) = sp.edit { putBoolean("wiltOn", v) }
@@ -405,6 +409,10 @@ val ReadyThemes = listOf(
     Theme("Tulipes", Wallpaper.BLANC, ClockStyle.BUTLER, ListFont.BUTLER, IconStyle.MONO, false, 0xFF1A1A1A.toInt(), garden = BouquetStyle.JOUR, flowers = Flowers.TULIPES),
     Theme("Marguerites", Wallpaper.NOIR, ClockStyle.CAVIAR, ListFont.CAVIAR, IconStyle.MONO, false, 0xFFFFFFFF.toInt(), garden = BouquetStyle.NUIT, flowers = Flowers.MARGUERITES),
     Theme("Dahlias", Wallpaper.NOIR, ClockStyle.BUTLER, ListFont.BUTLER, IconStyle.MONO, false, 0xFFFFFFFF.toInt(), garden = BouquetStyle.NUIT, flowers = Flowers.DAHLIAS),
+    Theme("Jardin de curé", Wallpaper.NOIR, ClockStyle.BUTLER, ListFont.BUTLER, IconStyle.MONO, false, 0xFFFFFFFF.toInt(), garden = BouquetStyle.NUIT, flowers = Flowers.CURE),
+    Theme("Jardin blanc", Wallpaper.NOIR, ClockStyle.THIN, ListFont.MANROPE, IconStyle.MONO, false, 0xFFFFFFFF.toInt(), garden = BouquetStyle.NUIT, flowers = Flowers.BLANC),
+    Theme("Bord de champ", Wallpaper.BLANC, ClockStyle.BODONI, ListFont.CAVIAR, IconStyle.MONO, false, 0xFF1A1A1A.toInt(), garden = BouquetStyle.JOUR, flowers = Flowers.CHAMP),
+    Theme("Muret fleuri", Wallpaper.NOIR, ClockStyle.BODONI, ListFont.BUTLER, IconStyle.MONO, false, 0xFFFFFFFF.toInt(), garden = BouquetStyle.NUIT, flowers = Flowers.MURET),
 )
 
 enum class MusicBackground(val label: String, val hint: String) {

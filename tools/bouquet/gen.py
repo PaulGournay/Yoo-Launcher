@@ -9,12 +9,14 @@ sys.path.insert(0, HERE)
 from lily import head_points, STAGES, KEYS
 from raster import splat, cells, GLYPHS, GI, RAMP, lift, CW, CH
 from species import GARDENS
+from scenes import BOUQUETS, KINDS, SCENES
 from pack import pack
 
 # Usage : gen.py <jardin> [--final] ; --final ne calcule que les fleurs ouvertes, pour juger une composition en quelques secondes.
 NAME = sys.argv[1] if len(sys.argv) > 1 else 'lys'
 FINAL = '--final' in sys.argv
 GARDEN = GARDENS.get(NAME)
+SCENE = SCENES.get(NAME)
 MAKE = GARDEN['make'] if GARDEN else head_points
 COLS, ROWS = 176, 220
 S = COLS / 132  # les tailles ci-dessous sont celles de l'ancienne grille de 132 colonnes
@@ -41,6 +43,8 @@ FLOWERS = [
 ]
 if GARDEN:
     FLOWERS = GARDEN['flowers']
+if SCENE:
+    FLOWERS = [b for p in SCENE['plants'] for b in p['blooms']]
 for i, f in enumerate(FLOWERS):
     f['L'] = f['w'] * 0.6 * S
     f['seed'] = i * 1.7
@@ -157,14 +161,20 @@ def crisp(rgb, cov, L):
 
 
 def head_stage(job):
-    f, s, ax, ay, make = job
-    P, C, part, dirs = make(f, s)
-    C = shadows(P, C, part, f['L'])
-    P = P + np.array([ax, ay, 0.0])
+    """Une étape de la tête d'une plante : une fleur, ou plusieurs qui s'ouvrent avec un léger décalage (lag)."""
+    blooms, s = job
+    clouds = []
+    for i, (f, ax, ay, make) in enumerate(blooms):
+        lag = f.get('lag', 0)
+        own = s if not lag else int(round(max(0.0, s / (STAGES - 1) - lag) / (1 - lag) * (STAGES - 1)))
+        P, C, part, dirs = make(f, own)
+        clouds.append((P + np.array([ax, ay, 4000.0 * i]), shadows(P, C, part, f['L']), part, dirs))
+    P, C, part, dirs = (np.concatenate(x) for x in zip(*clouds))
+    size = sum(b[0]['L'] for b in blooms) / len(blooms)
     c0 = max(-4, int(math.floor(P[:, 0].min() / CW)) - 1); c1 = min(COLS + 4, int(math.ceil(P[:, 0].max() / CW)) + 1)
     r0 = max(0, int(math.floor(P[:, 1].min() / CH)) - 1); r1 = min(ROWS, int(math.ceil(P[:, 1].max() / CH)) + 1)
     rgb, cov, pb, db = splat(P, C, part, dirs, c0 * CW, r0 * CH, (c1 - c0) * CW, (r1 - r0) * CH)
-    ch, col, _ = cells(crisp(rgb, cov, f['L']), cov, pb, db, dark=0.2)
+    ch, col, _ = cells(crisp(rgb, cov, size), cov, pb, db, dark=0.2)
     return c0, r0, ch, col
 
 
@@ -186,7 +196,147 @@ def sprig(layer, base, top, sway, at, side, length, t0):
     leaf(layer, p, -math.pi / 2 + side * rnd.uniform(0.7, 1.15), length, length * 0.34, side * rnd.uniform(0.05, 0.22), t0, 0.12)
 
 
-def main():
+def bush(layer, p, t0):
+    """Tiges et feuillage d'une plante de jardin composé, sur son propre pied ; renvoie le point d'attache de chaque fleur."""
+    fx, fy, style = p['foot'] * W, p['foot_y'] * H, p['leaf']
+    tops = []
+    for f in p['blooms']:
+        spike = KINDS[f['kind']][4]
+        tops.append((f['x'] * W, f['y'] * H + (0.5 if spike else 0.12) * f['L']))
+    high = min(y for _, y in tops); tall = fy - high
+    spread = p.get('foot_dx', 0.02) * W
+    if 'pot' in p:
+        spread = min(spread, p['pot'][3] * W * 0.35)
+    if style in ('lames', 'herbe', 'fine', 'large'):
+        n, reach, wide, lean = dict(lames=(8, 0.72, 30, 0.42), herbe=(16, 0.62, 9, 0.5), fine=(14, 0.42, 8, 0.8), large=(4, 0.3, 60, 0.9))[style]
+        n = int(n * (1 + 1.6 * spread / (0.1 * W)) if style != 'lames' else n * (1 + 0.8 * spread / (0.1 * W)))
+        for i in range(n):
+            side = -1 if i % 2 else 1
+            leaf(layer, (fx + rnd.uniform(-1, 1) * (spread + 14 * S), fy), -math.pi / 2 + side * rnd.uniform(0.04, lean), min(tall, 0.62 * H) * reach * rnd.uniform(0.6, 1.0),
+                 wide * S * rnd.uniform(0.8, 1.15), side * rnd.uniform(0.04, 0.24), t0 + rnd.uniform(0, 0.1))
+    n = len(tops)
+    for i, top in enumerate(tops):
+        base = (fx + (2 * spread * (i + 0.5) / n - spread if n > 1 else 0) * (1 if tops[0][0] <= tops[-1][0] else -1) + rnd.uniform(-6, 6) * S, fy)
+        if spread and n > 1:  # chaque tige part du côté de sa fleur
+            base = (fx + max(-spread, min(spread, (top[0] - fx) * 0.55)) + rnd.uniform(-5, 5) * S, fy)
+        long = base[1] - top[1]
+        sway = rnd.uniform(-0.09, 0.09) * long if style != 'liane' else (0.28 if fx < W / 2 else -0.28) * long * (0.4 + 0.3 * i)
+        stem(layer, base, top, sway, t0, 0.32, p['thick'] * S)
+        count, size, first = dict(rosier=(12, 112, 0.12), liane=(16, 92, 0.06), lance=(12, 95, 0.12), large=(4, 135, 0.25), fine=(3, 40, 0.3), tige=(3, 60, 0.3)).get(style, (0, 0, 0))
+        for k in range(count):
+            at = first + (0.9 - first) * (k + rnd.random() * 0.6) / count
+            q = bez(base, ((base[0] + top[0]) / 2 + sway, (base[1] + top[1]) / 2), top, at)
+            side = -1 if k % 2 else 1; ln = size * S * rnd.uniform(0.75, 1.15) * (1 - 0.35 * at)
+            ratio = dict(rosier=0.52, liane=0.55, lance=0.16, large=0.7).get(style, 0.25)
+            # Une feuille ne dépasse jamais la fleur : le haut de la tige sert de pivot quand elle fane.
+            ln = min(ln, max(20.0, (q[1] - high) * 0.95))
+            leaf(layer, q, -math.pi / 2 + side * rnd.uniform(0.75, 1.3), ln, ln * ratio, side * rnd.uniform(0.0, 0.25), t0 + 0.32 * at, 0.12)
+    return tops
+
+
+def paint(layer, mask, colour, t0, t1):
+    """Pose une forme pleine sur le calque ; elle apparaît de bas en haut entre t0 et t1."""
+    h = mask.shape[0]
+    ys = np.nonzero(mask.max(1))[0]; low, high = ys.max(), ys.min()
+    order = np.repeat((t0 + (t1 - t0) * (low - np.arange(h)) / max(1, low - high))[:, None], mask.shape[1], 1).astype(np.float32)
+    layer.paste(colour.astype(np.float32), mask.astype(np.float32), order, 0, 0)
+
+
+def draw_wall(layer, top, bottom):
+    """Muret de pierres sèches : des rangées de pierres irrégulières, avec un joint d'un caractère."""
+    r = random.Random(4); y = top * H; row = 0
+    tones = [(0.74, 0.68, 0.58), (0.62, 0.60, 0.57), (0.80, 0.72, 0.58), (0.58, 0.55, 0.50), (0.70, 0.62, 0.54)]
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    mask = np.zeros((H, W), np.float32); col = np.zeros((H, W, 3), np.float32)
+    while y < bottom * H:
+        h = 46 if row == 0 else r.choice([50, 60, 70]); x = -r.uniform(0, 90)
+        while x < W:
+            w = r.uniform(120, 210) if row == 0 else r.uniform(66, 150)
+            x0, x1, y0, y1 = x, x + w - 9, y + r.uniform(-3, 3), y + h - 10
+            a = slice(max(0, int(y0)), min(H, int(y1) + 1)); b = slice(max(0, int(x0)), max(0, min(W, int(x1) + 1)))
+            if b.stop > b.start and a.stop > a.start:
+                u = (xx[a, b] - x0) / (x1 - x0) * 2 - 1; v = (yy[a, b] - y0) / (y1 - y0) * 2 - 1
+                inside = np.abs(u) ** 5 + np.abs(v) ** 4 < 1
+                tone = np.array(r.choice(tones)) * r.uniform(0.8, 1.05)
+                light = 0.72 - 0.3 * v - 0.1 * u + 0.05 * np.sin(xx[a, b] * 0.11 + row) * np.sin(yy[a, b] * 0.17 + x)
+                mask[a, b] = np.where(inside, 1, mask[a, b]); col[a, b] = np.where(inside[..., None], np.clip(tone * light[..., None], 0, 1), col[a, b])
+            x += w
+        y += h; row += 1
+    paint(layer, mask, col, 0.0, 0.2)
+
+
+def draw_pot(layer, cx, top, bottom, width):
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+    y0, y1 = top * H, bottom * H; half = width * W; rim = 0.16 * (y1 - y0)
+    t = np.clip((yy - y0) / (y1 - y0), 0, 1)
+    wide = np.where(yy < y0 + rim, half, half * (0.88 - 0.26 * t))
+    u = (xx - cx * W) / wide
+    mask = ((np.abs(u) < 1) & (yy >= y0) & (yy <= y1)).astype(np.float32)
+    light = 0.42 + 0.62 * np.clip(np.cos((u + 0.38) * 1.35), 0, 1)
+    light = np.where((yy > y0 + rim) & (yy < y0 + rim * 1.55), light * 0.5, light)  # ombre sous le rebord
+    paint(layer, mask, np.clip(np.array([0.86, 0.42, 0.24]) * light[..., None], 0, 1), 0.0, 0.1)
+
+
+def draw_can(layer, cx, bottom, size):
+    """Arrosoir en zinc."""
+    zinc = np.array([0.62, 0.72, 0.78]); u0, y1 = cx * W, bottom * H; w, h = 88 * size, 150 * size
+    yy, xx = np.mgrid[0:H, 0:W].astype(np.float32)
+
+    def line(points, wide, tone):
+        n = len(points)
+        layer.stroke(points, [wide] * n, [tuple(zinc * tone * (0.85 + 0.3 * i / n)) for i in range(n)], [0.04 + 0.1 * i / n for i in range(n)])
+    arc = [(u0 + w * (0.55 + 0.95 * math.sin(a)), y1 - h * 0.62 - 0.62 * h * math.cos(a)) for a in np.linspace(-0.9, 2.5, 40)]
+    line(arc, 11 * size, 0.8)
+    spout = [(u0 - w * 0.8 - 118 * size * t, y1 - h * 0.28 - h * 0.86 * t) for t in np.linspace(0, 1, 30)]
+    line(spout, 20 * size, 0.9)
+    tip = spout[-1]
+    line([(tip[0] - 24 * size + 30 * size * t, tip[1] + 14 * size - 40 * size * t) for t in np.linspace(0, 1, 12)], 18 * size, 1.05)
+    u = (xx - u0) / w; mask = ((np.abs(u) < 1) & (yy > y1 - h) & (yy < y1)).astype(np.float32)
+    light = 0.4 + 0.66 * np.clip(np.cos((u + 0.35) * 1.4), 0, 1)
+    band = (np.abs(yy - (y1 - h * 0.8)) < 6) | (np.abs(yy - (y1 - h * 0.2)) < 6)
+    paint(layer, mask, np.clip(zinc * (light * np.where(band, 0.6, 1))[..., None], 0, 1), 0.0, 0.1)
+
+
+def clock(kind, i):
+    """Heures d'ouverture et de fermeture de la plante i, un peu décalées d'un pied à l'autre."""
+    _, opens, closes, shut, _ = KINDS[kind]
+    if opens is None:
+        return 0.0, 24.0, 1.0
+    shift = ((i * 0.618) % 1 - 0.5) * 1.4
+    return opens + shift, closes + shift, shut
+
+
+EMPTY = dict(gx=0, gy=0, w=1, h=1, stages=[(np.zeros((1, 1), np.uint8), np.zeros((1, 1, 3), np.uint8))])
+
+
+def plant_scene():
+    """Jardin composé : le décor, puis les plantes du fond vers l'avant, puis une bordure basse."""
+    flowers, jobs = [], []
+    if 'wall' in SCENE:
+        layer = Layer(); draw_wall(layer, *SCENE['wall'])
+        flowers.append(dict(n=1, stem=crop(*cells(layer.rgb, layer.alpha, order=layer.order)), start=0.0, end=1.0, droop=0.0, clock=(0.0, 24.0, 1.0), head=EMPTY))
+        jobs.append([])
+    for i, p in enumerate(SCENE['plants']):
+        layer = Layer(); t0 = rnd.uniform(0.02, 0.12)
+        tops = bush(layer, p, t0)
+        if 'pot' in p:
+            draw_pot(layer, *p['pot'])
+        start = t0 + 0.3; end = start + (1 - start) * rnd.uniform(0.86, 1.0)
+        flowers.append(dict(n=1 if FINAL else STAGES, stem=crop(*cells(layer.rgb, layer.alpha, order=layer.order)), start=start, end=end,
+                            droop=1.0 if len(tops) == 1 else 0.3, clock=clock(p['kind'], i)))
+        blooms = [(f, x, y, KINDS[f['kind']][0]) for f, (x, y) in zip(p['blooms'], tops)]
+        jobs.append([(blooms, s) for s in ([STAGES - 1] if FINAL else range(STAGES))])
+    edge = Layer()
+    for i in range(60):
+        side = -1 if i % 2 else 1
+        leaf(edge, (rnd.uniform(0, W), H * 0.93), -math.pi / 2 + side * rnd.uniform(0.1, 0.8), rnd.uniform(50, 130) * S, rnd.uniform(7, 13) * S, side * rnd.uniform(0.05, 0.25), rnd.uniform(0.02, 0.2))
+    if 'can' in SCENE:
+        draw_can(edge, *SCENE['can'])
+    return crop(*cells(edge.rgb, edge.alpha, order=edge.order)), flowers, jobs
+
+
+def bouquet():
+    """Bouquet d'une seule espèce : toutes les tiges partent du même pied."""
     count, reach, broad = GARDEN['leaves'] if GARDEN else (22, 1.0, 1.0)
     thick = GARDEN['stem'] if GARDEN else 7
     leaves_layer = Layer()
@@ -212,16 +362,22 @@ def main():
         st = crop(*cells(layer.rgb, layer.alpha, order=layer.order))
         start = d + 0.3
         end = start + (1 - start) * rnd.uniform(0.86, 1.0)
-        flowers.append(dict(spec=f, n=1 if FINAL else n, stem=st, start=start, end=end, baseRow=BASE[1] / CH, attachRow=ay / CH,
-                            amp=(0.9 + 1.5 * (BASE[1] - ay) / H) * (0.8 if 'cap' in f else 1.0),
-                            delay=f['x'] * 1.4, phase=rnd.uniform(0, 2 * math.pi), period=rnd.uniform(3.2, 4.6)))
-        jobs.append([(f, s, ax, ay, MAKE) for s in ([n - 1] if FINAL else range(n))])
+        flowers.append(dict(spec=f, n=1 if FINAL else n, stem=st, start=start, end=end, droop=1.0, clock=clock(BOUQUETS[NAME], i)))
+        rnd.uniform(0, 1); rnd.uniform(0, 1)
+        jobs.append([([(f, ax, ay, MAKE)], s) for s in ([n - 1] if FINAL else range(n))])
+    return leaves, flowers, jobs
+
+
+def main():
+    leaves, flowers, jobs = plant_scene() if SCENE else bouquet()
     with ProcessPoolExecutor(int(os.environ.get('JOBS', 3))) as pool:
         done = list(pool.map(head_stage, [j for js in jobs for j in js], chunksize=2))
     for fl, js in zip(flowers, jobs):
-        fl['head'] = merge(done[:len(js)]); done = done[len(js):]
+        if js:
+            fl['head'] = merge(done[:len(js)]); done = done[len(js):]
 
-    flowers.sort(key=lambda fl: ('cap' not in fl['spec'], fl['spec']['y']))
+    if not SCENE:
+        flowers.sort(key=lambda fl: ('cap' not in fl['spec'], fl['spec']['y']))
 
     final = np.zeros((ROWS, COLS + 8), bool); heads_final = np.zeros((ROWS, COLS + 8), bool)
     for spr in [leaves] + [fl['stem'] for fl in flowers]:
@@ -291,7 +447,7 @@ def main():
     print('grass cells', int((gch > 0).sum()), 'of', gch.size)
 
     out = os.path.join(HERE, '..', '..', 'app', 'src', 'main', 'res', 'raw', 'bouquet.bin' if NAME == 'lys' else f'bouquet_{NAME}.bin')
-    pack(leaves, grass, flowers, sparks, COLS, ROWS, os.environ.get('OUT', out))
+    pack(leaves, grass, flowers, sparks, COLS, ROWS, 1 if SCENE and 'wall' in SCENE else 0, os.environ.get('OUT', out))
 
 
 if __name__ == '__main__':

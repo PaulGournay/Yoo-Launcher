@@ -232,7 +232,7 @@ fun Home(vm: LauncherViewModel, covered: Boolean, onAppMenu: (AppEntry) -> Unit,
 
     CompositionLocalProvider(LocalInk provides ink, LocalClockInk provides clockInk, LocalHalo provides (vm.bouquet != null)) {
         Box(Modifier.fillMaxSize()) {
-            vm.bouquet?.let { HomeBouquet(it, vm.flowers, running = !covered && !vm.touching && resumed.isAtLeast(Lifecycle.State.RESUMED), wilt = vm.wilt, vivid = vm.wiltOn, demo = vm.wiltDemo) }
+            vm.bouquet?.let { HomeBouquet(it, vm.flowers, running = !covered && !vm.touching && resumed.isAtLeast(Lifecycle.State.RESUMED), wilt = vm.wilt, vivid = vm.wiltOn, demo = vm.wiltDemo, clock = vm.flowerClock, dayDemo = vm.dayDemo) }
             AnimatedVisibility(vm.sleeping, enter = fadeIn(tween(600)), exit = fadeOut(tween(600))) {
                 Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.65f)))
             }
