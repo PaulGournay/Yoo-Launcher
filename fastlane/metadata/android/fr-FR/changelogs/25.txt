@@ -1,0 +1,2 @@
+- Tablette en horizontal : horloge et lecteur tout en haut, favoris recentrés
+- La taille des favoris s'applique aussi aux applis de musique, à la liste de la barre de lettres et aux dossiers

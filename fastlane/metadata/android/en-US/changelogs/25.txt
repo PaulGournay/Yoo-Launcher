@@ -1,0 +1,2 @@
+- Tablet in landscape: clock and player at the very top, favorites centered
+- The favorites size now also applies to music apps, the letter bar list and folders

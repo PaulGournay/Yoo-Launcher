@@ -37,6 +37,8 @@ import kotlin.math.max
 import kotlin.math.floor
 import androidx.compose.ui.unit.max
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.rememberUpdatedState
@@ -185,6 +187,11 @@ private val RailWideGap = 8.dp
 private val WideListTop = 16.dp
 private val WideListWidth = 560.dp
 private val SectionHeaderHeight = 40.dp
+private val musicTitleHeight: Dp @Composable get() = 10.dp + with(LocalDensity.current) { 24.sp.toDp() }
+// Marges d'une ligne d'appli (voir ItemRow) : avant l'icône, entre l'icône et le nom, après le nom.
+private val RowStart = 44.dp
+private val RowIconGap = 32.dp
+private val RowEnd = 28.dp
 private val WideWidgetWidth = 560.dp
 private val SideInsets @Composable get() = WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal)
 private val BarInsets @Composable get() = WindowInsets.systemBars.union(WindowInsets.displayCutout)
@@ -412,6 +419,7 @@ private fun HomeLayers(vm: LauncherViewModel, onAppMenu: (AppEntry) -> Unit, onF
         if (vm.movingWidget) {
             MoveBar(
                 vm,
+                movable = !(wide && isLandscape()),
                 Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
@@ -575,9 +583,9 @@ private fun SectionList(
                 items(section.rows, key = { section.key + it.key }) { row ->
                     Box(fade) {
                         when (row) {
-                            is AppSectionRow -> AppRow(row.app, vm.iconStyle, big = true, onClick = { vm.launch(row.app) }, onLongClick = { onAppMenu(row.app) })
-                            is FolderSectionRow -> FolderRow(vm, row.folder, big = true, onLongClick = { onFolderMenu(row.folder.id) })
-                            is ActionSectionRow -> ItemRow(row.label, true, true, onClick = row.onClick, onLongClick = row.onClick) {
+                            is AppSectionRow -> AppRow(row.app, vm.iconStyle, big = true, onClick = { vm.launch(row.app) }, onLongClick = { onAppMenu(row.app) }, iconScale = vm.shownFavoriteIconSize, labelScale = vm.shownFavoriteLabelSize)
+                            is FolderSectionRow -> FolderRow(vm, row.folder, big = true, onLongClick = { onFolderMenu(row.folder.id) }, iconScale = vm.shownFavoriteIconSize, labelScale = vm.shownFavoriteLabelSize)
+                            is ActionSectionRow -> ItemRow(row.label, true, true, onClick = row.onClick, onLongClick = row.onClick, iconScale = vm.shownFavoriteIconSize, labelScale = vm.shownFavoriteLabelSize) {
                                 Glyph(Modifier.size(it)) { c -> drawGear(c) }
                             }
                         }
@@ -600,14 +608,28 @@ private fun HomeContent(vm: LauncherViewModel, onAppMenu: (AppEntry) -> Unit, on
         Spacer(Modifier.height(vm.widgetOffset.dp))
         Widget(vm, onWidgetMenu)
         var free by remember { mutableIntStateOf(0) }
-        Column(Modifier.weight(1f).padding(end = RailTouchWidth + RailEdgeGap)) {
-        if (vm.shownMusicApps.isNotEmpty()) {
-            Row(Modifier.padding(start = 28.dp, top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+        BoxWithConstraints(Modifier.weight(1f).padding(end = RailTouchWidth + RailEdgeGap)) {
+        val favorites = vm.homeFavorites
+        val suggestion = vm.homeSuggestion
+        val music = vm.shownMusicApps
+        // Applis de musique et favoris partagent la même taille : la limite compte toutes les lignes.
+        val rows = music.size + favorites.size + if (suggestion != null) 1 else 0
+        val limit = if (rows == 0) MaxFavoriteSize else with(LocalDensity.current) {
+            val title = if (music.isEmpty()) 0f else musicTitleHeight.toPx()
+            val room = maxHeight.toPx() - (vm.favoritesGap + FavoritesPadding).dp.toPx() - title - rows
+            (floor(room / (rows * BigRowHeight.toPx()) * 20) / 20).coerceIn(1f, MaxFavoriteSize)
+        }
+        SideEffect { vm.favoriteSizeLimit = limit }
+        val icon = min(vm.favoriteIconSize, limit)
+        val label = min(vm.favoriteLabelSize, limit)
+        Column(Modifier.fillMaxSize()) {
+        if (music.isNotEmpty()) {
+            Row(Modifier.height(musicTitleHeight).padding(start = 28.dp, top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Glyph(Modifier.size(14.dp)) { drawHeadphones(it) }
                 Text("  Applis de musique", color = LocalInk.current.copy(alpha = 0.6f), fontSize = 13.sp)
             }
-            vm.shownMusicApps.forEach { app ->
-                AppRow(app, vm.iconStyle, big = true, onClick = { vm.launch(app) }, onLongClick = { onAppMenu(app) })
+            music.forEach { app ->
+                AppRow(app, vm.iconStyle, big = true, onClick = { vm.launch(app) }, onLongClick = { onAppMenu(app) }, iconScale = icon, labelScale = label)
             }
         }
         Box(Modifier.fillMaxWidth().height((vm.favoritesGap - FavoritesPadding).coerceAtLeast(0f).dp)) {
@@ -621,7 +643,6 @@ private fun HomeContent(vm: LauncherViewModel, onAppMenu: (AppEntry) -> Unit, on
                 modifier = Modifier.padding(horizontal = 28.dp),
             )
         }
-        val favorites = vm.homeFavorites
         val listState = rememberLazyListState()
         val reorder = rememberReorderState(
             listState,
@@ -637,16 +658,7 @@ private fun HomeContent(vm: LauncherViewModel, onAppMenu: (AppEntry) -> Unit, on
             onReorder = vm::reorderFavorites,
         )
         val haptic = LocalHapticFeedback.current
-        val suggestion = vm.homeSuggestion
-        BoxWithConstraints(Modifier.weight(1f)) {
-            val rows = favorites.size + if (suggestion != null) 1 else 0
-            val limit = if (rows == 0) MaxFavoriteSize else with(LocalDensity.current) {
-                val room = maxHeight.toPx() - (min(vm.favoritesGap, FavoritesPadding) + FavoritesPadding).dp.toPx() - rows
-                (floor(room / (rows * BigRowHeight.toPx()) * 20) / 20).coerceIn(1f, MaxFavoriteSize)
-            }
-            SideEffect { vm.favoriteSizeLimit = limit }
-            val icon = min(vm.favoriteIconSize, limit)
-            val label = min(vm.favoriteLabelSize, limit)
+        Box(Modifier.weight(1f)) {
             Column(Modifier.fillMaxSize()) {
                 LazyColumn(state = listState, userScrollEnabled = false, contentPadding = PaddingValues(top = min(vm.favoritesGap, FavoritesPadding).dp, bottom = FavoritesPadding.dp)) {
                     items(reorder.arrange(favorites) { it.key }, key = { it.key }) { item ->
@@ -684,6 +696,7 @@ private fun HomeContent(vm: LauncherViewModel, onAppMenu: (AppEntry) -> Unit, on
             }
         }
         }
+        }
     }
 }
 
@@ -705,36 +718,61 @@ private fun WideHomeContent(vm: LauncherViewModel, grid: LazyGridState, onAppMen
         onReorder = vm::reorderFavorites,
     )
     SideEffect { vm.favoriteSizeLimit = MaxFavoriteSize }
+    val icon = vm.favoriteIconSize
+    val label = vm.favoriteLabelSize
+    val music = vm.shownMusicApps
+    val suggestion = vm.homeSuggestion
     val bars = WindowInsets.systemBars.asPaddingValues()
+    val top = bars.calculateTopPadding() + if (vm.mediaPlacement == MediaPlacement.BESIDE) 0.dp else 8.dp
+    val bottom = bars.calculateBottomPadding() + FavoritesPadding.dp
+    val landscape = isLandscape()
+    var widgetHeight by remember(landscape) { mutableIntStateOf(0) }
+    BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(SideInsets).padding(end = RailTouchWidth + RailEdgeGap)) {
+    // En paysage, les deux colonnes se rapprochent du centre : même espace à gauche, entre elles et à droite.
+    val names = music.map { it.label } + favorites.map { if (it is AppItem) it.app.label else (it as FolderItem).folder.name } + listOfNotNull(suggestion?.label)
+    val side = if (landscape) centeredSpace(names, maxWidth, icon, label, vm.iconStyle != IconStyle.NONE) else 0.dp
+    val start = if (side > 0.dp) side - RowStart else 0.dp
+    val end = if (side > 0.dp) RowStart else 0.dp
+    // Et la grille descend au milieu de la place libre sous l'horloge, tant que tout tient à l'écran.
+    val drop = if (!landscape || widgetHeight == 0) 0.dp else {
+        val lines = (music.size + 1) / 2 + (favorites.size + (if (suggestion != null) 1 else 0) + 1) / 2
+        val title = if (music.isEmpty()) 0.dp else musicTitleHeight
+        val free = maxHeight - top - bottom - with(LocalDensity.current) { widgetHeight.toDp() } - title - BigRowHeight * max(icon, label) * lines
+        min(free / 2, free - vm.favoritesGap.dp).coerceAtLeast(0.dp)
+    }
     val full: LazyGridItemSpanScope.() -> GridItemSpan = { GridItemSpan(maxLineSpan) }
     LazyVerticalGrid(
         columns = GridCells.Fixed(2),
         state = grid,
         contentPadding = PaddingValues(
-            top = bars.calculateTopPadding() + if (vm.mediaPlacement == MediaPlacement.BESIDE) 0.dp else 8.dp,
-            bottom = bars.calculateBottomPadding() + FavoritesPadding.dp,
+            start = start,
+            top = top,
+            end = end,
+            bottom = bottom,
         ),
-        modifier = Modifier.fillMaxSize().windowInsetsPadding(SideInsets).padding(end = RailTouchWidth + RailEdgeGap),
+        modifier = Modifier.fillMaxSize(),
     ) {
         item(key = "widget", span = full) {
-            Column {
-                Spacer(Modifier.height(vm.widgetOffset.dp))
+            Column(Modifier.bleed(start, end).onSizeChanged { widgetHeight = it.height }) {
+                // La position réglée vaut pour le portrait : en paysage, la hauteur manque et le bloc reste tout en haut.
+                if (!landscape) Spacer(Modifier.height(vm.widgetOffset.dp))
                 Box(if (vm.mediaPlacement == MediaPlacement.BESIDE) Modifier.fillMaxWidth() else Modifier.widthIn(max = WideWidgetWidth)) { Widget(vm, onWidgetMenu, railInside = false) }
             }
         }
-        if (vm.shownMusicApps.isNotEmpty()) {
+        if (music.isNotEmpty()) {
+            item(key = "drop", span = full) { Spacer(Modifier.height(drop)) }
             item(key = "musicTitle", span = full) {
-                Row(Modifier.padding(start = 28.dp, top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.height(musicTitleHeight).padding(start = 28.dp, top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                     Glyph(Modifier.size(14.dp)) { drawHeadphones(it) }
                     Text("  Applis de musique", color = ink.copy(alpha = 0.6f), fontSize = 13.sp)
                 }
             }
-            items(vm.shownMusicApps, key = { "music:" + it.key }) { app ->
-                WideCell { AppRow(app, vm.iconStyle, big = true, onClick = { vm.launch(app) }, onLongClick = { onAppMenu(app) }) }
+            items(music, key = { "music:" + it.key }) { app ->
+                WideCell { AppRow(app, vm.iconStyle, big = true, onClick = { vm.launch(app) }, onLongClick = { onAppMenu(app) }, iconScale = icon, labelScale = label) }
             }
         }
         item(key = "gap", span = full) {
-            Box(Modifier.fillMaxWidth().height(vm.favoritesGap.dp)) {
+            Box(Modifier.bleed(start, end).fillMaxWidth().height(vm.favoritesGap.dp + if (music.isEmpty()) drop else 0.dp)) {
                 if (vm.movingWidget) GapHandle(vm, Int.MAX_VALUE / 4, Modifier.align(Alignment.TopCenter))
             }
         }
@@ -782,18 +820,43 @@ private fun WideHomeContent(vm: LauncherViewModel, grid: LazyGridState, onAppMen
                         },
                 ) {
                     when (item) {
-                        is AppItem -> AppRow(item.app, vm.iconStyle, big = true, onClick = { vm.launch(item.app) }, onLongClick = null, modifier = Modifier.actions("Options" to { onAppMenu(item.app) }), lift = lift, iconScale = vm.favoriteIconSize, labelScale = vm.favoriteLabelSize)
-                        is FolderItem -> FolderRow(vm, item.folder, big = true, onLongClick = null, modifier = Modifier.actions("Options" to { onFolderMenu(item.folder.id) }), lift = lift, iconScale = vm.favoriteIconSize, labelScale = vm.favoriteLabelSize)
+                        is AppItem -> AppRow(item.app, vm.iconStyle, big = true, onClick = { vm.launch(item.app) }, onLongClick = null, modifier = Modifier.actions("Options" to { onAppMenu(item.app) }), lift = lift, iconScale = icon, labelScale = label)
+                        is FolderItem -> FolderRow(vm, item.folder, big = true, onLongClick = null, modifier = Modifier.actions("Options" to { onFolderMenu(item.folder.id) }), lift = lift, iconScale = icon, labelScale = label)
                     }
                 }
             }
         }
-        vm.homeSuggestion?.let { app ->
+        suggestion?.let { app ->
             item(key = "suggestion:" + app.key) {
-                WideCell { AppRow(app, vm.iconStyle, big = true, onClick = { vm.launch(app) }, onLongClick = { onAppMenu(app) }, iconScale = vm.favoriteIconSize, labelScale = vm.favoriteLabelSize) }
+                WideCell { AppRow(app, vm.iconStyle, big = true, onClick = { vm.launch(app) }, onLongClick = { onAppMenu(app) }, iconScale = icon, labelScale = label) }
             }
         }
     }
+    }
+}
+
+@Composable
+private fun isLandscape(): Boolean = LocalConfiguration.current.let { it.screenWidthDp > it.screenHeightDp }
+
+/** Espace égal à gauche, entre et à droite de deux colonnes dont la plus longue ligne porte `names`. 0 si la place manque. */
+@Composable
+private fun centeredSpace(names: List<String>, width: Dp, icon: Float, label: Float, showIcon: Boolean): Dp {
+    val measurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val style = LocalTextStyle.current.copy(fontSize = 17.sp * label, fontWeight = FontWeight.Light)
+    val text = remember(names, style, density) {
+        with(density) { (names.maxOfOrNull { measurer.measure(it, style, maxLines = 1, softWrap = false).size.width } ?: 0).toDp() + 1.dp }
+    }
+    val row = text + if (showIcon) 24.dp * icon + RowIconGap else 0.dp
+    val space = (width - row * 2) / 3
+    return if (names.isNotEmpty() && space >= RowStart + RowEnd) space else 0.dp
+}
+
+/** Déborde des marges latérales de la grille : l'horloge et le lecteur gardent toute la largeur. */
+private fun Modifier.bleed(start: Dp, end: Dp): Modifier = layout { measurable, constraints ->
+    val extra = start.roundToPx() + end.roundToPx()
+    val placeable = measurable.measure(constraints.copy(minWidth = constraints.maxWidth + extra, maxWidth = constraints.maxWidth + extra))
+    layout(constraints.maxWidth, placeable.height) { placeable.placeRelative(-start.roundToPx(), 0) }
 }
 
 /** Une case de la grille qui ne prend que la largeur de son contenu : l'appui long à côté ouvre les réglages. */
@@ -812,8 +875,9 @@ internal fun Widget(vm: LauncherViewModel, onWidgetMenu: () -> Unit, railInside:
     val sleeping = demo?.sleeping ?: vm.sleeping
     val event = if (demo != null) demo.event else vm.event
     val density = LocalDensity.current
-    val drag = Modifier.pointerInput(vm.movingWidget) {
-        if (vm.movingWidget) detectVerticalDragGestures { change, dy ->
+    val fixed = !railInside && isLandscape()
+    val drag = Modifier.pointerInput(vm.movingWidget, fixed) {
+        if (vm.movingWidget && !fixed) detectVerticalDragGestures { change, dy ->
             change.consume()
             vm.moveWidget((vm.widgetOffset + dy / density.density).coerceIn(0f, MaxWidgetOffset))
         }
@@ -1040,7 +1104,7 @@ private fun SleepLine() {
 }
 
 @Composable
-private fun MoveBar(vm: LauncherViewModel, modifier: Modifier) {
+private fun MoveBar(vm: LauncherViewModel, movable: Boolean, modifier: Modifier) {
     val ink = LocalInk.current
     val density = LocalDensity.current
     BackHandler { vm.finishMovingWidget() }
@@ -1067,7 +1131,7 @@ private fun MoveBar(vm: LauncherViewModel, modifier: Modifier) {
                     .padding(horizontal = 16.dp),
                 contentAlignment = Alignment.Center,
             ) { Text("Par défaut", color = ink, fontSize = 14.sp) }
-            Box(
+            if (movable) Box(
                 Modifier
                     .size(40.dp)
                     .shadow(4.dp, CircleShape)

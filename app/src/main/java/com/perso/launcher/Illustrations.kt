@@ -183,7 +183,7 @@ private fun PreviewRows(vm: LauncherViewModel, scene: PreviewScene) {
     val icon = vm.shownFavoriteIconSize
     val label = vm.shownFavoriteLabelSize
     if (scene == PreviewScene.MUSIC) {
-        vm.musicApps.take(3).forEach { AppRow(it, vm.iconStyle, big = true, onClick = {}, onLongClick = null) }
+        vm.musicApps.take(3).forEach { AppRow(it, vm.iconStyle, big = true, onClick = {}, onLongClick = null, iconScale = icon, labelScale = label) }
         return
     }
     Box {

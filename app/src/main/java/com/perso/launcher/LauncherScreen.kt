@@ -815,6 +815,8 @@ private fun FolderPopup(vm: LauncherViewModel, onAppMenu: (AppEntry, String) -> 
                         app, vm.iconStyle, big = true,
                         onClick = { vm.launch(app) },
                         onLongClick = { onAppMenu(app, folder.id) },
+                        iconScale = vm.shownFavoriteIconSize,
+                        labelScale = vm.shownFavoriteLabelSize,
                     )
                 }
             }
